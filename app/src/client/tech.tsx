@@ -45,7 +45,9 @@ export function Approvals() {
 				<>
 					<div className="empty all-clear">
 						<span className="all-clear-mark" aria-hidden="true">
-							✓
+							<svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+								<path d="M4.5 10.5 8.25 14 15.5 6.5" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" />
+							</svg>
 						</span>
 						<h2>All caught up</h2>
 						<p className="muted">New print requests appear here{"\u00a0"}(and in Telegram, if it's linked).</p>
@@ -119,7 +121,7 @@ function ApprovalCard({ job: j, onDone }: { job: JobSummary; onDone: () => void 
 					<Link to={`/jobs/${j.id}`} className="row-title">
 						{j.title}
 					</Link>
-					<span className="muted small">{fmtAgo(j.createdAt)}</span>
+					<span className="muted small nowrap">{fmtAgo(j.createdAt)}</span>
 				</div>
 				<div className="meta">
 					<span title={j.ownerEmail}>

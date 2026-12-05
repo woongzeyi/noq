@@ -446,7 +446,9 @@ export function JobDetail({ id, user }: { id: string; user: User }) {
 					</div>
 					<div>
 						<dt>File</dt>
-						<dd className="ellipsis">{j.filename}</dd>
+						<dd className="filename" title={j.filename}>
+							{j.filename}
+						</dd>
 					</div>
 				</dl>
 				{j.note && <p className="note">“{j.note}”</p>}
