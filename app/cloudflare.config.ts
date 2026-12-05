@@ -33,9 +33,9 @@ export default defineConfig({
 			// Telegram bot username (without @), used to build the link-your-account deep link.
 			TELEGRAM_BOT_USERNAME: bindings.text(""),
 
-			TELEGRAM_BOT_TOKEN: bindings.secret(),
-			TELEGRAM_WEBHOOK_SECRET: bindings.secret(),
-			ILMU_API_KEY: bindings.secret(),
+			// Optional secrets (set with `npx wrangler secret put <NAME> --name jom-bina`):
+			// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, ILMU_API_KEY. Typed in src/worker/secrets.d.ts.
+			// Not declared here so the app deploys without them; each feature switches off when its secret is missing.
 		},
 	},
 });
