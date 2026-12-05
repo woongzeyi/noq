@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { User } from "../shared/types.ts";
-import { ActionButton, Link, Toasts, api, navigate, post, usePath, usePoll } from "./lib.tsx";
+import { ActionButton, Link, Toasts, api, navigate, post, usePath, usePoll, toast } from "./lib.tsx";
 import { JobDetail, MyPrints, NewPrint } from "./student.tsx";
 import { Approvals, Filament, Printers, Queue, TechSettings, Usage } from "./tech.tsx";
 
@@ -24,10 +24,16 @@ export function App() {
 			<Toasts />
 		</>
 	);
+	if (!user.nameSet) return (
+		<>
+			<NameGate user={user} onDone={loadMe} />
+			<Toasts />
+		</>
+	);
 
 	return (
 		<>
-			<Nav user={user} path={path} onLogout={() => setUser(null)} />
+			<Nav user={user} path={path} onLogout={() => setUser(null)} onUserChange={loadMe} />
 			<main>{route(path, user, config, loadMe)}</main>
 			<Toasts />
 		</>
@@ -58,9 +64,106 @@ function route(path: string, user: User, config: Config, reloadUser: () => void)
 	);
 }
 
-function Nav({ user, path, onLogout }: { user: User; path: string; onLogout: () => void }) {
+function initials(name: string): string {
+	return name
+		.trim()
+		.split(/\s+/)
+		.slice(0, 2)
+		.map((w) => w[0]!.toUpperCase())
+		.join("");
+}
+
+function NameEditor({ user, onDone }: { user: User; onDone: () => void }) {
+	const [name, setName] = useState(user.name);
+	const [busy, setBusy] = useState(false);
+	const save = async () => {
+		if (busy) return;
+		if (!name.trim() || name.trim() === user.name) {
+			onDone();
+			return;
+		}
+		setBusy(true);
+		try {
+			await api("/me", { method: "PATCH", json: { name: name.trim() } });
+			toast("Name updated.");
+			onDone();
+		} catch (e) {
+			toast(e instanceof Error ? e.message : "Couldn't save your name.", "bad");
+			setBusy(false);
+		}
+	};
+	return (
+		<form
+			className="name-editor"
+			onSubmit={(e) => {
+				e.preventDefault();
+				void save();
+			}}
+		>
+			<input
+				aria-label="Your name"
+				value={name}
+				maxLength={60}
+				autoFocus
+				disabled={busy}
+				onChange={(e) => setName(e.target.value)}
+				onBlur={() => void save()}
+			/>
+			<button className="btn btn-primary small" type="submit" disabled={busy}>
+				Save
+			</button>
+		</form>
+	);
+}
+
+function NameGate({ user, onDone }: { user: User; onDone: () => void }) {
+	const [name, setName] = useState("");
+	const [error, setError] = useState<string | null>(null);
+	return (
+		<div className="login">
+			<div className="login-card card">
+				<div className="brand big">
+					<span className="brand-mark" aria-hidden="true" />
+					Makerspace Printing
+				</div>
+				<h2>What's your name?</h2>
+				<p className="muted">
+					We'll show it to the lab technician when you submit a print, and it appears at the top right. You're signed in as {user.email}.
+				</p>
+				<form
+					onSubmit={async (e) => {
+						e.preventDefault();
+						setError(null);
+						if (!name.trim()) {
+							setError("Please type your name.");
+							return;
+						}
+						try {
+							await api("/me", { method: "PATCH", json: { name: name.trim() } });
+							onDone();
+						} catch (err) {
+							setError(err instanceof Error ? err.message : "Couldn't save your name.");
+						}
+					}}
+				>
+					<label className="field">
+						<span>Your name</span>
+						<input value={name} required maxLength={60} autoFocus autoComplete="name" onChange={(e) => setName(e.target.value)} placeholder="e.g. Aisyah Tan" />
+					</label>
+					<button className="btn btn-primary wide" type="submit">
+						Continue
+					</button>
+				</form>
+				{error && <p className="error-box">{error}</p>}
+			</div>
+		</div>
+	);
+}
+
+function Nav({ user, path, onLogout, onUserChange }: { user: User; path: string; onLogout: () => void; onUserChange: () => void }) {
 	const tech = user.role === "technician";
 	const pending = usePoll<{ jobs: unknown[] }>(tech ? "/jobs?scope=all&status=pending_approval" : null, 8000);
+	const [editingName, setEditingName] = useState(false);
 	const items = tech
 		? [
 				{ to: "/tech/approvals", label: "Approvals", match: ["/", "/tech/approvals"], count: pending.data?.jobs.length },
@@ -90,9 +193,22 @@ function Nav({ user, path, onLogout }: { user: User; path: string; onLogout: () 
 					))}
 				</nav>
 				<div className="who">
-					<span className="muted small">
-						{user.name} · {tech ? "Lab technician" : "Student"}
-					</span>
+					{editingName ? (
+						<NameEditor
+							user={user}
+							onDone={() => {
+								setEditingName(false);
+								onUserChange();
+							}}
+						/>
+					) : (
+						<button className="who-name" title="Edit your name" onClick={() => setEditingName(true)}>
+							<span className="avatar" aria-hidden="true">{initials(user.name)}</span>
+							<span className="muted small">
+								{user.name} · {tech ? "Lab technician" : "Student"}
+							</span>
+						</button>
+					)}
 					<ActionButton
 						kind="ghost"
 						onClick={async () => {
