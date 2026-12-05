@@ -36,7 +36,18 @@ npx cf build                               # production build
 
 Live: **https://jom-bina.gweetah.workers.dev** (team Cloudflare account "Jom-bina Gweetah", demo mode).
 
-**Pushing to `main` deploys automatically** (Cloudflare Workers Builds: root directory `app`, deploy command `npx cf deploy`). A push to `main` changes the live site within a minute or two, including during judging. Work on a branch and merge into `main` when it's ready. Check a build: Cloudflare dashboard → Workers & Pages → jom-bina → Deployments, or the check next to the commit on GitHub.
+**Pushing to `main` deploys automatically** (Cloudflare Workers Builds: root directory `app`, deploy command `npx cf deploy --force`). A push to `main` changes the live site within a minute or two, including during judging. Work on a branch and merge into `main` when it's ready. Check a build: Cloudflare dashboard → Workers & Pages → jom-bina → Deployments, or the check next to the commit on GitHub.
+
+`cloudflare.config.ts` is the source of truth: `--force` means a deploy overwrites any variable changed in the dashboard. Change settings in the file, not the dashboard. Secrets aren't affected.
+
+### Staging and branch previews
+
+**Every other branch gets its own site** at `https://<branch>-jom-bina.gweetah.workers.dev` (Workers Builds Previews, deploy command `npx cf previews deploy`). Push a branch and its site updates a minute or two later.
+
+- **Staging:** the `staging` branch, at **https://staging-jom-bina.gweetah.workers.dev**. Merge into `staging` to try changes together before they go to `main`.
+- **Separate data:** previews use the database `jom-bina-preview-db` and bucket `jom-bina-preview-files`, shared by all previews and never the live site's. This only holds for branches that include `main` from 6 Dec onwards. **Merge `main` into an older branch before pushing it**, or its preview writes to the live database.
+- **No Telegram:** previews have no bot secrets, so they can't take over the live bot.
+- **No cron:** previews have no Cron Trigger. Instead, requests run the scheduler at most once a minute (`PREVIEW="true"`), so simulated printers only move while someone is using the preview.
 
 To deploy by hand instead, use the `cf` CLI (already a dev dependency). The project has no Wrangler config, so don't add one. You need to be a member of the team Cloudflare account. `cloudflare.config.ts` pins its account ID, so a deploy from a login without access to it fails instead of going to another account.
 

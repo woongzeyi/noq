@@ -24,7 +24,8 @@ Tick items off here as they're done.
 ## Sun 6 Dec: Rainbow
 
 - [ ] Go through every flow on the live site as a student and as a technician, and fix or polish what's rough.
-- [ ] Work on a branch, then merge into `main`. **Merging into `main` deploys to the live site automatically.**
+- [ ] **First, merge `main` into `rainbow-test-and-change`.** Until then, its preview site writes to the live database. Keep the bot username as `gweetah_bot` when resolving the conflict in `app/cloudflare.config.ts`.
+- [ ] Work on a branch. Every branch gets its own site at `https://<branch>-jom-bina.gweetah.workers.dev`. Try changes together on **https://staging-jom-bina.gweetah.workers.dev** (the `staging` branch), then merge into `main`. **Merging into `main` deploys to the live site automatically.**
 - [ ] If campus says no to connecting printers, test the **Technician prints** and **Students print** modes properly.
 
 ## Mon 7 Dec: Jing Wen + Joelton
