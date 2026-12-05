@@ -34,15 +34,25 @@ npx cf build                               # production build
 
 ## Deploy
 
-Uses the `cf` CLI (already a dev dependency). The project has no Wrangler config, so don't add one.
+Live: **https://jom-bina.gweetah.workers.dev** (team Cloudflare account "Jom-bina Gweetah", demo mode).
+
+Uses the `cf` CLI (already a dev dependency). The project has no Wrangler config, so don't add one. You need to be a member of the team Cloudflare account. `cloudflare.config.ts` pins its account ID, so a deploy from a login without access to it fails instead of going to another account.
 
 ```sh
 cd app
-npx cf auth login     # once
-npx cf deploy
+npx cf auth login     # once; sign in with the account that is a member of "Jom-bina Gweetah"
+npx cf deploy         # after every change
 ```
 
-The first deploy creates the D1 database `jom-bina-db` and the R2 bucket `jom-bina-files`, and prints the URL (`https://jom-bina.<subdomain>.workers.dev`). Redeploy after every change with the same command.
+If your login also has other Cloudflare accounts, keep this project separate with a named profile bound to the repo folder:
+
+```sh
+npx cf auth create jom-bina                    # sign in (use a private window if your browser is on another account)
+npx cf auth activate jom-bina /path/to/jom-bina
+npx cf auth whoami                             # inside the repo: should list only "Jom-bina Gweetah"
+```
+
+The D1 database `jom-bina-db` and the R2 bucket `jom-bina-files` already exist in the team account.
 
 ### Configuration
 
@@ -60,12 +70,13 @@ Plain settings are in `app/cloudflare.config.ts` under `env`:
 Secrets are never put in files in this repo:
 
 ```sh
-npx wrangler secret put TELEGRAM_BOT_TOKEN --name jom-bina        # from @BotFather
-npx wrangler secret put TELEGRAM_WEBHOOK_SECRET --name jom-bina   # any long random string
-npx wrangler secret put ILMU_API_KEY --name jom-bina
+cd app
+read -rs V && npx cf workers secrets update TELEGRAM_BOT_TOKEN --worker jom-bina --type secret_text --text "$V"       # from @BotFather
+read -rs V && npx cf workers secrets update TELEGRAM_WEBHOOK_SECRET --worker jom-bina --type secret_text --text "$V"  # any long random string
+read -rs V && npx cf workers secrets update ILMU_API_KEY --worker jom-bina --type secret_text --text "$V"
 ```
 
-(`cf` can't set a single secret yet, so this one step uses `npx wrangler` without adding it to the project.)
+Each `read -rs V` waits for you to paste the value without showing it, so it doesn't end up on screen or in your shell history. Secrets survive later deploys.
 
 ### Telegram setup (once)
 

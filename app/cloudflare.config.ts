@@ -2,6 +2,8 @@ import { bindings, defineConfig, triggers } from "cf/config";
 import * as entrypoint from "./src/worker/index.ts" with { type: "cf-worker" };
 
 export default defineConfig({
+	// The team account ("Jom-bina Gweetah"). Deploys from a login without access to it fail instead of going elsewhere.
+	accountId: "ef68f172fa153d01a000c684652fd7ab",
 	worker: {
 		name: "jom-bina",
 		compatibilityDate: "2026-11-27",
@@ -15,7 +17,7 @@ export default defineConfig({
 			triggers.scheduled({ schedule: "* * * * *" }),
 		],
 		env: {
-			DB: bindings.d1({ name: "jom-bina-db", id: "0aea9a00-69f3-40ef-ac08-451e69259492" }),
+			DB: bindings.d1({ name: "jom-bina-db", id: "abee4326-d8c9-4ffb-912e-f8a50bd34156" }),
 			FILES: bindings.r2({ name: "jom-bina-files" }),
 			EMAIL: bindings.sendEmail(),
 
@@ -33,7 +35,7 @@ export default defineConfig({
 			// Telegram bot username (without @), used to build the link-your-account deep link.
 			TELEGRAM_BOT_USERNAME: bindings.text(""),
 
-			// Optional secrets (set with `npx wrangler secret put <NAME> --name jom-bina`):
+			// Optional secrets (set with `cf workers secrets update`, see the README):
 			// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, ILMU_API_KEY. Typed in src/worker/secrets.d.ts.
 			// Not declared here so the app deploys without them; each feature switches off when its secret is missing.
 		},
