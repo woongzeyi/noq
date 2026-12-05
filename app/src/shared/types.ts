@@ -8,6 +8,8 @@ export interface User {
 	name: string;
 	role: Role;
 	telegramLinked: boolean;
+	/** False until the user has confirmed their name (first sign-in asks for it). */
+	nameSet: boolean;
 }
 
 /** How a printer gets its jobs started. See docs/PROJECT.md section 5.3. */
@@ -100,6 +102,8 @@ export interface JobSummary {
 	gramsUsed: number | null; // set once a print attempt ended (filament was deducted)
 	collectedAt: number | null;
 	rejectReason: string | null;
+	/** Name of the technician who rejected it (captured at decision time). */
+	rejectedBy: string | null;
 	failureReason: string | null;
 	createdAt: number;
 	updatedAt: number;
