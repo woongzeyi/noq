@@ -110,7 +110,7 @@ app.patch("/me", async (c) => {
 	if (!u) return c.json({ error: "Please sign in." }, 401);
 	const { name } = await c.req.json<{ name: string }>();
 	if (!name?.trim()) return c.json({ error: "Name can't be empty." }, 400);
-	await c.env.DB.prepare(`UPDATE users SET name = ? WHERE id = ?`).bind(name.trim().slice(0, 60), u.id).run();
+	await c.env.DB.prepare(`UPDATE users SET name = ?, name_set = 1 WHERE id = ?`).bind(name.trim().slice(0, 60), u.id).run();
 	return c.json({ ok: true });
 });
 
