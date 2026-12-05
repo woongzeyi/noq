@@ -115,6 +115,12 @@ export async function usageSeconds7d(db: D1Database): Promise<Map<string, number
 	return m;
 }
 
+/** Printer number from its name ("A1 #2" → 2); unknown numbers sort last, by name. */
+function printerNumber(name: string): number {
+	const m = /#(\d+)\s*$/.exec(name.trim());
+	return m ? Number(m[1]) : Number.MAX_SAFE_INTEGER;
+}
+
 async function assignQueued(ctx: Ctx, settings: Settings): Promise<void> {
 	const db = ctx.env.DB;
 	const { results: queued } = await db
@@ -160,8 +166,14 @@ async function assignQueued(ctx: Ctx, settings: Settings): Promise<void> {
 		});
 		if (!eligible.length) continue;
 
-		// Even use: least print-hours over the last 7 days. Never wait for a "fairer" printer.
-		eligible.sort((a, b) => (usage.get(a.id) ?? 0) - (usage.get(b.id) ?? 0));
+		// Take the lowest-numbered compatible printer first (A1 #1 before A1 #2), so a
+		// finished printer near the front of the row is used before the next free one.
+		eligible.sort(
+			(a, b) =>
+				printerNumber(a.name) - printerNumber(b.name) ||
+				(usage.get(a.id) ?? 0) - (usage.get(b.id) ?? 0) ||
+				a.name.localeCompare(b.name),
+		);
 		const printer = eligible[0]!;
 		const spool = spoolOf.get(printer.id)!;
 
@@ -271,6 +283,9 @@ export async function finishJob(
 	const db = ctx.env.DB;
 	const job = await db.prepare(`SELECT * FROM jobs WHERE id = ?`).bind(jobId).first<JobRow>();
 	if (!job) return false;
+	const printerName = job.printer_id
+		? (await db.prepare(`SELECT name FROM printers WHERE id = ?`).bind(job.printer_id).first<{ name: string }>())?.name
+		: null;
 	const t = now();
 
 	// Cancelled before it started printing: nothing used, printer just goes back to idle.
@@ -326,6 +341,9 @@ export async function finishJob(
 	]);
 
 	ctx.bg(notifyStudent(ctx.env, jobId, outcome === "done" ? "done" : "failed", ctx.appUrl));
+	// Tell the technicians too so someone can hand the print over or clear the bed.
+	if (outcome === "done")
+		ctx.bg(notifyTechnicians(ctx.env, `Ready to collect: ${job.title}`, jobId, `${printerName ?? "The printer"} finished — the plate can be cleared once it's collected.`));
 	if (outcome === "failed") ctx.bg(notifyTechnicians(ctx.env, "A print failed", jobId, reason));
 
 	// Low-stock alert, once when crossing the threshold.
@@ -370,7 +388,7 @@ export async function clearBed(ctx: Ctx, jobId: string, byUserId: string): Promi
 }
 
 /** Failed or cancelled job goes back in the queue (no second approval; the file hasn't changed). */
-export async function requeue(ctx: Ctx, jobId: string): Promise<"ok" | "invalid" | "plate"> {
+export async function requeue(ctx: Ctx, jobId: string): Promise<"ok" | "invalid" | "plate" | "limit"> {
 	const db = ctx.env.DB;
 	const settings = await getSettings(db);
 	const job = await db.prepare(`SELECT * FROM jobs WHERE id = ?`).bind(jobId).first<JobRow>();
@@ -379,15 +397,29 @@ export async function requeue(ctx: Ctx, jobId: string): Promise<"ok" | "invalid"
 	if (job.grams_used !== null && !job.collected_at) return "plate";
 	const t = now();
 	const pos = settings.requeuePosition === "keep" && job.queue_pos !== null ? job.queue_pos : t;
+	// The per-student limit is checked inside the UPDATE so a retry racing with another
+	// submit can't push a student over the limit.
+	const res = await db
+		.prepare(
+			`UPDATE jobs SET status = 'queued', queue_pos = ?2, printer_id = NULL, spool_id = NULL, progress = 0,
+			   started_at = NULL, finished_at = NULL, grams_used = NULL, failure_reason = NULL,
+			   collected_at = NULL, collected_by = NULL, updated_at = ?3
+			 WHERE id = ?1
+			   AND (SELECT role FROM users WHERE id = jobs.user_id) = 'technician'
+			    OR (
+				 (SELECT COUNT(*) FROM jobs WHERE user_id = jobs.user_id AND status IN ('pending_approval','queued')) < ?4
+				 AND id = ?1
+			   )`,
+		)
+		.bind(jobId, pos, t, settings.maxQueuedPerUser)
+		.run();
+	if (!res.meta.changes) {
+		// Owner may be a technician (no limit), or the limit was hit.
+		const owner = await db.prepare(`SELECT role FROM users WHERE id = ?`).bind(job.user_id).first<{ role: string }>();
+		if (owner?.role === "technician") return "invalid";
+		return "limit";
+	}
 	await db.batch([
-		db
-			.prepare(
-				`UPDATE jobs SET status = 'queued', queue_pos = ?, printer_id = NULL, spool_id = NULL, progress = 0,
-				   started_at = NULL, finished_at = NULL, grams_used = NULL, failure_reason = NULL,
-				   collected_at = NULL, collected_by = NULL, updated_at = ?
-				 WHERE id = ?`,
-			)
-			.bind(pos, t, jobId),
 		eventStmt(db, "requeued", `Back in the queue (${settings.requeuePosition === "keep" ? "kept its place" : "at the back"}).`, {
 			jobId,
 		}),
