@@ -1,3 +1,6 @@
 .wrangler/
 node_modules/
 .DS_Store
+
+# impeccable engine binary (per platform; the launcher downloads it if missing)
+.claude/skills/impeccable/scripts/bin/
