@@ -36,7 +36,9 @@ npx cf build                               # production build
 
 Live: **https://jom-bina.gweetah.workers.dev** (team Cloudflare account "Jom-bina Gweetah", demo mode).
 
-Uses the `cf` CLI (already a dev dependency). The project has no Wrangler config, so don't add one. You need to be a member of the team Cloudflare account. `cloudflare.config.ts` pins its account ID, so a deploy from a login without access to it fails instead of going to another account.
+**Pushing to `main` deploys automatically** (Cloudflare Workers Builds: root directory `app`, deploy command `npx cf deploy`). A push to `main` changes the live site within a minute or two, including during judging. Work on a branch and merge into `main` when it's ready. Check a build: Cloudflare dashboard → Workers & Pages → jom-bina → Deployments, or the check next to the commit on GitHub.
+
+To deploy by hand instead, use the `cf` CLI (already a dev dependency). The project has no Wrangler config, so don't add one. You need to be a member of the team Cloudflare account. `cloudflare.config.ts` pins its account ID, so a deploy from a login without access to it fails instead of going to another account.
 
 ```sh
 cd app
