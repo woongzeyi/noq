@@ -31,9 +31,11 @@ function slug(branch: string): string {
 	);
 }
 
-export default defineConfig(({ isPreview }) => {
+export default defineConfig(({ isPreview, mode }) => {
 	const site = !isPreview ? "live" : currentBranch() === "staging" ? "staging" : "branch";
 	const live = site === "live";
+	// `npm run dev` evaluates the live config locally; it keeps demo mode so the app can be tried there.
+	const localDev = mode === "development";
 	return {
 	// The team account ("Jom-bina Gweetah"). Deploys from a login without access to it fail instead of going elsewhere.
 	accountId: "ef68f172fa153d01a000c684652fd7ab",
@@ -59,8 +61,9 @@ export default defineConfig(({ isPreview }) => {
 			FILES: bindings.r2({ name: live ? "jom-bina-files" : "jom-bina-staging-files" }),
 			EMAIL: bindings.sendEmail(),
 
-			// "true" on the public playtest deployment: demo logins, sample file, seeded data.
-			DEMO_MODE: bindings.text("true"),
+			// Demo logins, sample files, seeded data and simulated printers. On everywhere except the live
+			// site (main). Sign-in on live then needs EMAIL_FROM (and TECHNICIAN_EMAILS) set up.
+			DEMO_MODE: bindings.text(live && !localDev ? "false" : "true"),
 			// "live", "staging" or "branch". Anything but "live" runs the scheduler from requests (no cron there).
 			SITE: bindings.text(site),
 			// Sender address on a domain onboarded to Cloudflare Email Service. Empty = emails are only logged.
@@ -75,7 +78,10 @@ export default defineConfig(({ isPreview }) => {
 			// Telegram bot username (without @), used to build the link-your-account deep link.
 			// Live has gweetah_bot, staging its own gweetah_staging_bot (token set by scripts/deploy-branch.mjs).
 			// Branch sites have none: a bot's webhook can only point at one site.
-			TELEGRAM_BOT_USERNAME: bindings.text(live ? "gweetah_bot" : site === "staging" ? "gweetah_staging_bot" : ""),
+			// Staging's turns on once its token build variable exists, so it never pairs with the wrong token.
+			TELEGRAM_BOT_USERNAME: bindings.text(
+				live ? "gweetah_bot" : site === "staging" && process.env.STAGING_TELEGRAM_BOT_TOKEN ? "gweetah_staging_bot" : "",
+			),
 
 			// Optional secrets (set with `cf workers secrets update`, see the README):
 			// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, ILMU_API_KEY. Typed in src/worker/secrets.d.ts.

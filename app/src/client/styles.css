@@ -59,6 +59,25 @@ a {
 	color: inherit;
 	text-decoration: none;
 }
+/* Browser surfaces in the app's palette, not the browser's. */
+::selection {
+	background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+:root {
+	caret-color: var(--accent);
+	accent-color: var(--accent);
+	scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
+}
+td,
+.meta,
+.total-value,
+.bar-value,
+.timeline {
+	font-variant-numeric: tabular-nums;
+}
+.nowrap {
+	white-space: nowrap;
+}
 h1 {
 	font-size: 26px;
 	line-height: 1.2;
@@ -385,6 +404,7 @@ input:focus-visible,
 select:focus-visible,
 textarea:focus-visible,
 .btn:focus-visible,
+button:focus-visible,
 a:focus-visible,
 .dropzone:focus-visible {
 	outline: 2px solid var(--accent);
@@ -599,6 +619,10 @@ a.list-row:hover {
 	margin: 0;
 	font-weight: 600;
 }
+.facts dd.filename {
+	font-weight: 500;
+	overflow-wrap: anywhere;
+}
 .ai-box {
 	border-radius: 10px;
 	padding: 12px 14px;
@@ -638,6 +662,7 @@ a.list-row:hover {
 	display: grid;
 	grid-template-columns: 130px 1fr;
 	gap: 12px;
+	align-items: baseline;
 }
 
 /* ---------------------------------------------------------------- upload */
@@ -833,7 +858,13 @@ a.list-row:hover {
 }
 .table-wrap {
 	overflow-x: auto;
-	background: var(--surface);
+	/* Scroll shadows: an edge darkens only while there is more table beyond it. */
+	background:
+		linear-gradient(to right, var(--surface) 30%, transparent) left / 32px 100% no-repeat local,
+		linear-gradient(to left, var(--surface) 30%, transparent) right / 32px 100% no-repeat local,
+		radial-gradient(farthest-side at 0 50%, rgb(0 0 0 / 0.12), transparent) left / 12px 100% no-repeat scroll,
+		radial-gradient(farthest-side at 100% 50%, rgb(0 0 0 / 0.12), transparent) right / 12px 100% no-repeat scroll,
+		var(--surface);
 	border: 1px solid var(--border);
 	border-radius: var(--radius);
 }
@@ -884,21 +915,92 @@ tr:last-child td {
 	flex-direction: column;
 	gap: 14px;
 }
-.demo-box {
-	border-top: 1px solid var(--border);
-	padding-top: 14px;
+/* ---------------------------------------------------------------- demo launcher */
+.demo-launcher {
+	position: fixed;
+	right: 20px;
+	bottom: 20px;
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 10px;
+}
+.demo-fab {
+	width: 60px;
+	height: 60px;
+	border-radius: 16px;
+	border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+	background: var(--surface);
+	color: var(--accent);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	font: inherit;
+	font-size: 11px;
+	font-weight: 650;
+	cursor: pointer;
+	box-shadow: 0 6px 20px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.08);
+	transition:
+		transform 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+		background 0.12s;
+}
+.demo-fab:hover {
+	background: var(--accent-soft);
+}
+.demo-fab:active {
+	transform: scale(0.96);
+}
+.demo-fab[aria-expanded="true"] {
+	background: var(--accent);
+	color: var(--accent-text);
+}
+.demo-panel {
+	width: min(300px, calc(100vw - 40px));
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
+	box-shadow: 0 12px 36px rgb(0 0 0 / 0.16), 0 2px 6px rgb(0 0 0 / 0.08);
+	transform-origin: bottom right;
+	animation: demo-panel-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.demo-choices {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 8px;
+.demo-panel h2 {
+	font-size: 16px;
+	margin: 0;
 }
-.demo-box > .btn-ghost {
-	align-self: center;
-	font-size: 13px;
+.demo-panel p {
+	margin: 0;
+}
+.demo-panel-users {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-top: 4px;
+}
+.demo-panel-users .btn {
+	justify-content: flex-start;
+}
+@keyframes demo-panel-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px) scale(0.98);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.demo-panel {
+		animation: none;
+	}
+}
+/* Keep the last bit of every page, and toasts, clear of the launcher. */
+body:has(.demo-launcher) main {
+	padding-bottom: 104px;
+}
+@media (max-width: 640px) {
+	body:has(.demo-launcher) .toasts {
+		bottom: 92px;
+	}
 }
 
 /* ---------------------------------------------------------------- approvals: all clear */
@@ -920,8 +1022,6 @@ tr:last-child td {
 	border-radius: 50%;
 	background: var(--good-soft);
 	color: var(--good);
-	font-size: 20px;
-	font-weight: 700;
 }
 .glance {
 	display: grid;
@@ -984,11 +1084,11 @@ tr:last-child td {
 		padding: 16px 14px 48px;
 	}
 	.job-card {
-		flex-direction: column;
+		gap: 12px;
 	}
+	/* A thumbnail beside the details: the technician reaches every decision without scrolling past large plates. */
 	.preview-md {
-		width: 100%;
-		max-width: 220px;
+		width: 72px;
 	}
 	.topbar-inner {
 		gap: 8px 12px;

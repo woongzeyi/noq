@@ -18,15 +18,18 @@ export function App() {
 	}, []);
 
 	if (user === undefined || !config) return <div className="boot" />;
+	const launcher = config.demo && <DemoLauncher user={user} onSwitch={loadMe} />;
 	if (!user) return (
 		<>
 			<Login config={config} onLogin={loadMe} />
+			{launcher}
 			<Toasts />
 		</>
 	);
 	if (!user.nameSet) return (
 		<>
 			<NameGate user={user} onDone={loadMe} />
+			{launcher}
 			<Toasts />
 		</>
 	);
@@ -35,6 +38,7 @@ export function App() {
 		<>
 			<Nav user={user} path={path} onLogout={() => setUser(null)} onUserChange={loadMe} />
 			<main>{route(path, user, config, loadMe)}</main>
+			{launcher}
 			<Toasts />
 		</>
 	);
@@ -237,12 +241,6 @@ function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
 	const [devLink, setDevLink] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(new URLSearchParams(location.search).get("error") === "expired" ? "That sign-in link has expired or was already used. Get a new one." : null);
 
-	const demo = (as: string) => async () => {
-		await post("/auth/demo", { as });
-		navigate("/", true);
-		onLogin();
-	};
-
 	return (
 		<div className="login">
 			<div className="login-card card">
@@ -288,21 +286,78 @@ function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
 					</form>
 				)}
 				{error && <p className="error-box">{error}</p>}
-				{config.demo && (
-					<div className="demo-box">
-						<p className="small">
-							<b>Trying the demo?</b> Sign in as a sample user. The printers here are simulated and run 60× faster.
-						</p>
-						<div className="demo-choices">
-							<ActionButton onClick={demo("student")}>Student</ActionButton>
-							<ActionButton onClick={demo("technician")}>Lab technician</ActionButton>
-						</div>
-						<ActionButton kind="ghost" onClick={demo("student2")}>
-							Or sign in as a second student
-						</ActionButton>
-					</div>
-				)}
 			</div>
+		</div>
+	);
+}
+
+const DEMO_USERS = [
+	{ as: "student", label: "Student", email: "student@demo.local" },
+	{ as: "technician", label: "Lab technician", email: "technician@demo.local" },
+	{ as: "student2", label: "Second student", email: "student2@demo.local" },
+] as const;
+
+/** Floating entrance to the demo (staging and branch sites only): sign in, or switch, as a sample user. */
+function DemoLauncher({ user, onSwitch }: { user: User | null; onSwitch: () => void }) {
+	const [open, setOpen] = useState(false);
+	const rootRef = useRef<HTMLDivElement>(null);
+	const buttonRef = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		if (!open) return;
+		const onKey = (e: KeyboardEvent) => {
+			if (e.key === "Escape") {
+				setOpen(false);
+				buttonRef.current?.focus();
+			}
+		};
+		const onPointer = (e: PointerEvent) => {
+			if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+		};
+		document.addEventListener("keydown", onKey);
+		document.addEventListener("pointerdown", onPointer);
+		return () => {
+			document.removeEventListener("keydown", onKey);
+			document.removeEventListener("pointerdown", onPointer);
+		};
+	}, [open]);
+	const signInAs = (as: string) => async () => {
+		await post("/auth/demo", { as });
+		setOpen(false);
+		navigate("/", true);
+		onSwitch();
+	};
+	return (
+		<div className="demo-launcher" ref={rootRef}>
+			{open && (
+				<div className="demo-panel card" id="demo-panel" role="dialog" aria-label="Try the demo">
+					<h2>Try the demo</h2>
+					<p className="muted small">Sign in as a sample user. The printers here are simulated and run 60× faster.</p>
+					<div className="demo-panel-users">
+						{DEMO_USERS.map((d) => {
+							const current = user?.email === d.email;
+							return (
+								<ActionButton key={d.as} kind={current ? "ghost" : "secondary"} disabled={current} onClick={signInAs(d.as)}>
+									{d.label}
+									{current && <span className="small"> (you)</span>}
+								</ActionButton>
+							);
+						})}
+					</div>
+				</div>
+			)}
+			<button
+				ref={buttonRef}
+				className="demo-fab"
+				aria-expanded={open}
+				aria-controls="demo-panel"
+				onClick={() => setOpen((o) => !o)}
+			>
+				<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+					<path d="M9 3h6M10 3v6.2L4.6 18.4A1.7 1.7 0 0 0 6.1 21h11.8a1.7 1.7 0 0 0 1.5-2.6L14 9.2V3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+					<path d="M7.2 15h9.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+				</svg>
+				<span>Demo</span>
+			</button>
 		</div>
 	);
 }
