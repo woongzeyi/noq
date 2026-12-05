@@ -102,7 +102,7 @@ app.post("/auth/demo", async (c) => {
 	if (!d) return c.json({ error: "Unknown demo user." }, 400);
 	// Demo accounts only exist in demo mode; findOrCreateUser would otherwise create
 	// a @demo.local account on a real deployment.
-	if (!emailAllowed(c.env, d.email)) return c.json({ error: "Demo logins are off." }, 403);
+	if (!Object.values(DEMO_USERS).some((x) => x.email === d.email)) return c.json({ error: "Unknown demo user." }, 400);
 	const user = await findOrCreateUser(c.env, d.email, d.name);
 	await startSession(c, user.id);
 	return c.json({ user: toUser(user) });
