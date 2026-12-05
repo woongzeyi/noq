@@ -1,5 +1,20 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { JobStatus, JobSummary, PrinterMode, PrinterStatus } from "../shared/types.ts";
+import type { JobStatus, JobSummary, PrinterMode, PrinterStatus, Spool } from "../shared/types.ts";
+
+// ---------------------------------------------------------------- brand
+
+/** The product name. The team is choosing between PrintQ and Giliran: change it here (and in index.html). */
+export const APP_NAME = "Makerspace Printing";
+
+/** Logo: a filament cube on the accent colour. Drawn inline so it follows light and dark mode. */
+export function BrandMark({ size = 22 }: { size?: number }) {
+	return (
+		<svg className="brand-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+			<rect width="32" height="32" rx="8" fill="var(--accent)" />
+			<path d="M16 6 7 10.5v11L16 26l9-4.5v-11L16 6Zm0 2.4 6.6 3.3L16 15 9.4 11.7 16 8.4Z" fill="var(--accent-text)" />
+		</svg>
+	);
+}
 
 // ---------------------------------------------------------------- api
 
@@ -169,6 +184,25 @@ export const MODE_LABEL: Record<PrinterMode, string> = {
 	simulated: "Simulated",
 };
 
+/** How worried to be about a spool: "bad" is below its low threshold, "warn" is getting there. */
+export type StockLevel = "ok" | "warn" | "bad";
+export function stockLevel(s: Pick<Spool, "remainingGrams" | "initialGrams" | "lowThresholdGrams">): StockLevel {
+	if (s.remainingGrams < s.lowThresholdGrams) return "bad";
+	if (s.remainingGrams < Math.max(2 * s.lowThresholdGrams, 0.25 * s.initialGrams)) return "warn";
+	return "ok";
+}
+export const STOCK_LABEL: Record<StockLevel, string> = { ok: "", warn: "Running low", bad: "Low" };
+
+/** Thin filament gauge, coloured by stock level. */
+export function StockBar({ spool }: { spool: Pick<Spool, "remainingGrams" | "initialGrams" | "lowThresholdGrams"> }) {
+	const pct = Math.max(0, Math.min(1, spool.remainingGrams / spool.initialGrams));
+	return (
+		<div className={`stock-bar stock-${stockLevel(spool)}`} role="meter" aria-valuemin={0} aria-valuemax={spool.initialGrams} aria-valuenow={Math.round(spool.remainingGrams)} aria-label="Filament left">
+			<div style={{ width: `${pct * 100}%` }} />
+		</div>
+	);
+}
+
 export function ColourDot({ hex, title }: { hex: string; title?: string }) {
 	return <span className="dot" style={{ background: hex }} title={title} />;
 }
@@ -211,17 +245,19 @@ export function ActionButton({
 	kind = "secondary",
 	confirm: confirmText,
 	disabled,
+	className,
 }: {
 	onClick: () => Promise<unknown>;
 	children: ReactNode;
 	kind?: "primary" | "secondary" | "danger" | "ghost";
 	confirm?: string;
 	disabled?: boolean;
+	className?: string;
 }) {
 	const [busy, setBusy] = useState(false);
 	return (
 		<button
-			className={`btn btn-${kind}`}
+			className={`btn btn-${kind}${className ? ` ${className}` : ""}`}
 			disabled={busy || disabled}
 			onClick={async () => {
 				if (confirmText && !window.confirm(confirmText)) return;

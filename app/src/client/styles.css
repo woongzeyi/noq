@@ -135,12 +135,8 @@ code {
 	margin-bottom: 8px;
 }
 .brand-mark {
-	width: 22px;
-	height: 22px;
-	border-radius: 6px;
-	background: var(--accent);
-	mask: url("/favicon.svg") center / contain no-repeat;
-	-webkit-mask: url("/favicon.svg") center / contain no-repeat;
+	display: block;
+	flex: none;
 }
 nav {
 	display: flex;
@@ -194,6 +190,21 @@ nav a.active {
 }
 .who-name:hover {
 	background: var(--surface-2);
+}
+.who-text {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	line-height: 1.2;
+	text-align: left;
+}
+.who-full {
+	font-size: 13px;
+	font-weight: 600;
+}
+.who-role {
+	font-size: 12px;
+	color: var(--muted);
 }
 .avatar {
 	display: inline-flex;
@@ -705,32 +716,72 @@ a.list-row:hover {
 	align-items: center;
 	gap: 8px;
 }
-.spool-line .low {
-	color: var(--bad);
-	font-weight: 600;
-}
 .spool-select {
 	margin-left: auto;
-	font-size: 13px;
-	padding: 4px 6px;
+	width: auto;
+	max-width: 50%;
+	appearance: auto;
+	text-overflow: ellipsis;
 }
-.usage-bar,
-.spool-bar {
+.usage-bar {
 	flex: 1;
 	height: 6px;
 	background: var(--surface-2);
 	border-radius: 999px;
 	overflow: hidden;
 }
-.usage-bar > div,
-.spool-bar > div {
+.usage-bar > div {
 	height: 100%;
 	background: var(--accent);
 	border-radius: 999px;
 }
-.spool-bar {
+
+/* Filament gauges: calm when fine, amber when running low, red below the spool's threshold. */
+.stock-bar {
+	height: 6px;
 	margin-top: 6px;
-	max-width: 280px;
+	background: var(--surface-2);
+	border-radius: 999px;
+	overflow: hidden;
+}
+.stock-bar > div {
+	height: 100%;
+	border-radius: 999px;
+	background: var(--accent);
+	transition: width 0.6s ease;
+}
+.stock-bar.stock-warn > div {
+	background: var(--warn);
+}
+.stock-bar.stock-bad > div {
+	background: var(--bad);
+}
+.printer-card > .stock-bar {
+	margin-top: -6px;
+}
+.stock-text.stock-ok {
+	color: var(--muted);
+}
+.spool-amount .stock-text.stock-ok {
+	color: var(--text);
+}
+.stock-text.stock-warn {
+	color: var(--warn);
+	font-weight: 600;
+}
+.stock-text.stock-bad {
+	color: var(--bad);
+	font-weight: 600;
+}
+.spool-row .grow {
+	max-width: 520px;
+}
+.spool-amount {
+	margin-left: auto;
+	min-width: 72px;
+}
+.spool-actions {
+	flex: none;
 }
 .printer-edit {
 	border-top: 1px solid var(--border);
@@ -836,6 +887,70 @@ tr:last-child td {
 .demo-box {
 	border-top: 1px solid var(--border);
 	padding-top: 14px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.demo-choices {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+}
+.demo-box > .btn-ghost {
+	align-self: center;
+	font-size: 13px;
+}
+
+/* ---------------------------------------------------------------- approvals: all clear */
+.all-clear {
+	padding: 32px 16px;
+}
+.all-clear h2 {
+	margin: 4px 0 0;
+}
+.all-clear p {
+	margin: 0;
+}
+.all-clear-mark {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 40px;
+	height: 40px;
+	border-radius: 50%;
+	background: var(--good-soft);
+	color: var(--good);
+	font-size: 20px;
+	font-weight: 700;
+}
+.glance {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+	gap: 12px;
+}
+.glance-tile {
+	transition: border-color 0.12s;
+}
+.glance-tile:hover {
+	border-color: var(--accent);
+}
+.glance-tile.tone-warn {
+	background: var(--warn-soft);
+	border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+}
+.low-stock {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-top: 12px;
+}
+.low-stock:hover {
+	border-color: var(--accent);
+}
+.low-stock-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
 }
 .sent {
 	display: flex;
@@ -882,13 +997,38 @@ tr:last-child td {
 	.topbar-inner nav {
 		order: 3;
 		flex-basis: 100%;
-		margin: 0 -6px;
+		margin: 0 -14px;
+		padding: 0 14px 2px;
+		scrollbar-width: none;
+		scroll-padding: 0 14px;
+		/* Fade the right edge so it's clear the tabs scroll. */
+		mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+	}
+	.topbar-inner nav::-webkit-scrollbar {
+		display: none;
 	}
 	.who {
 		margin-left: auto;
 	}
-	.who .muted {
+	.who-role,
+	.brand-name {
 		display: none;
+	}
+	.who-full {
+		max-width: 28vw;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.spool-row {
+		flex-wrap: wrap;
+	}
+	.spool-row .grow {
+		flex-basis: calc(100% - 140px);
+	}
+	.spool-actions {
+		width: 100%;
+		justify-content: flex-end;
 	}
 	.timeline li {
 		grid-template-columns: 1fr;

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { User } from "../shared/types.ts";
-import { ActionButton, Link, Toasts, api, navigate, post, usePath, usePoll, toast } from "./lib.tsx";
+import { APP_NAME, ActionButton, BrandMark, Link, Toasts, api, navigate, post, usePath, usePoll, toast } from "./lib.tsx";
 import { JobDetail, MyPrints, NewPrint } from "./student.tsx";
 import { Approvals, Filament, Printers, Queue, TechSettings, Usage } from "./tech.tsx";
 
@@ -123,8 +123,8 @@ function NameGate({ user, onDone }: { user: User; onDone: () => void }) {
 		<div className="login">
 			<div className="login-card card">
 				<div className="brand big">
-					<span className="brand-mark" aria-hidden="true" />
-					Makerspace Printing
+					<BrandMark size={28} />
+					{APP_NAME}
 				</div>
 				<h2>What's your name?</h2>
 				<p className="muted">
@@ -164,6 +164,11 @@ function Nav({ user, path, onLogout, onUserChange }: { user: User; path: string;
 	const tech = user.role === "technician";
 	const pending = usePoll<{ jobs: unknown[] }>(tech ? "/jobs?scope=all&status=pending_approval" : null, 8000);
 	const [editingName, setEditingName] = useState(false);
+	const navRef = useRef<HTMLElement>(null);
+	// On phones the tabs scroll sideways: keep the current one in view.
+	useEffect(() => {
+		navRef.current?.querySelector<HTMLElement>("a.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+	}, [path]);
 	const items = tech
 		? [
 				{ to: "/tech/approvals", label: "Approvals", match: ["/", "/tech/approvals"], count: pending.data?.jobs.length },
@@ -181,10 +186,10 @@ function Nav({ user, path, onLogout, onUserChange }: { user: User; path: string;
 		<header className="topbar">
 			<div className="topbar-inner">
 				<Link to="/" className="brand">
-					<span className="brand-mark" aria-hidden="true" />
-					Makerspace Printing
+					<BrandMark />
+					<span className="brand-name">{APP_NAME}</span>
 				</Link>
-				<nav aria-label="Main">
+				<nav aria-label="Main" ref={navRef}>
 					{items.map((i) => (
 						<Link key={i.to} to={i.to} className={i.match.includes(path) ? "active" : ""}>
 							{i.label}
@@ -204,8 +209,9 @@ function Nav({ user, path, onLogout, onUserChange }: { user: User; path: string;
 					) : (
 						<button className="who-name" title="Edit your name" onClick={() => setEditingName(true)}>
 							<span className="avatar" aria-hidden="true">{initials(user.name)}</span>
-							<span className="muted small">
-								{user.name} · {tech ? "Lab technician" : "Student"}
+							<span className="who-text">
+								<span className="who-full">{user.name}</span>
+								<span className="who-role">{tech ? "Lab technician" : "Student"}</span>
 							</span>
 						</button>
 					)}
@@ -241,8 +247,8 @@ function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
 		<div className="login">
 			<div className="login-card card">
 				<div className="brand big">
-					<span className="brand-mark" aria-hidden="true" />
-					Makerspace Printing
+					<BrandMark size={28} />
+					{APP_NAME}
 				</div>
 				<p className="muted">Submit 3D prints, see when it's your turn, and collect them when they're done.</p>
 				{sent ? (
@@ -287,17 +293,13 @@ function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
 						<p className="small">
 							<b>Trying the demo?</b> Sign in as a sample user. The printers here are simulated and run 60× faster.
 						</p>
-						<div className="actions">
-							<ActionButton kind="primary" onClick={demo("student")}>
-								Student
-							</ActionButton>
-							<ActionButton kind="primary" onClick={demo("technician")}>
-								Lab technician
-							</ActionButton>
-							<ActionButton kind="ghost" onClick={demo("student2")}>
-								Second student
-							</ActionButton>
+						<div className="demo-choices">
+							<ActionButton onClick={demo("student")}>Student</ActionButton>
+							<ActionButton onClick={demo("technician")}>Lab technician</ActionButton>
 						</div>
+						<ActionButton kind="ghost" onClick={demo("student2")}>
+							Or sign in as a second student
+						</ActionButton>
 					</div>
 				)}
 			</div>

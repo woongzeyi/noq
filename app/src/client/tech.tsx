@@ -10,6 +10,8 @@ import {
 	MODE_LABEL,
 	PRINTER_STATUS_LABEL,
 	Preview,
+	STOCK_LABEL,
+	StockBar,
 	ProgressBar,
 	StatusBadge,
 	api,
@@ -19,6 +21,7 @@ import {
 	fmtGrams,
 	fmtTime,
 	post,
+	stockLevel,
 	toast,
 	usePoll,
 } from "./lib.tsx";
@@ -34,17 +37,72 @@ export function Approvals() {
 				<div>
 					<h1>Approvals</h1>
 					<p className="muted">
-						{data ? (jobs.length ? `${jobs.length} print${jobs.length > 1 ? "s" : ""} waiting.` : "Nothing waiting. Nice.") : "Loading…"} You
-						can also approve from Telegram.
+						{data ? (jobs.length ? `${jobs.length} print${jobs.length > 1 ? "s" : ""} waiting for your OK.` : "Students' print requests wait here for your OK.") : "Loading…"}
 					</p>
 				</div>
 			</header>
-			<div className="stack">
-				{jobs.map((j) => (
-					<ApprovalCard key={j.id} job={j} onDone={reload} />
+			{data && !jobs.length ? (
+				<>
+					<div className="empty all-clear">
+						<span className="all-clear-mark" aria-hidden="true">
+							✓
+						</span>
+						<h2>All caught up</h2>
+						<p className="muted">New print requests appear here{"\u00a0"}(and in Telegram, if it's linked).</p>
+					</div>
+					<LabGlance />
+				</>
+			) : (
+				<div className="stack">
+					{jobs.map((j) => (
+						<ApprovalCard key={j.id} job={j} onDone={reload} />
+					))}
+				</div>
+			)}
+		</div>
+	);
+}
+
+/** Shown when nothing needs approving: the state of the lab in one look. */
+function LabGlance() {
+	const printers = usePoll<{ printers: Printer[] }>("/printers", 8000).data?.printers;
+	const spools = usePoll<{ spools: Spool[] }>("/spools", 30000).data?.spools;
+	const queued = usePoll<{ jobs: JobSummary[] }>("/jobs?scope=all&status=queued", 8000).data?.jobs;
+	if (!printers || !spools || !queued) return null;
+	const count = (st: string) => printers.filter((p) => p.status === st).length;
+	const low = spools.filter((s) => stockLevel(s) !== "ok").sort((a, b) => a.remainingGrams - b.remainingGrams);
+	const tiles = [
+		{ to: "/tech/printers", value: count("idle"), label: `of ${printers.length} printers free` },
+		{ to: "/tech/printers", value: count("printing"), label: "printing now" },
+		{ to: "/tech/printers", value: count("awaiting_clear"), label: "need the bed cleared", tone: count("awaiting_clear") ? "warn" : "" },
+		{ to: "/tech/queue", value: queued.length, label: "waiting in the queue" },
+	];
+	return (
+		<section>
+			<h2 className="section-title">The lab right now</h2>
+			<div className="glance">
+				{tiles.map((t) => (
+					<Link key={t.label} to={t.to} className={`total glance-tile ${t.tone ? `tone-${t.tone}` : ""}`}>
+						<div className="total-value">{t.value}</div>
+						<div className="small">{t.label}</div>
+					</Link>
 				))}
 			</div>
-		</div>
+			{low.length > 0 && (
+				<Link to="/tech/filament" className="card low-stock">
+					<div className="row-title">Filament running low</div>
+					{low.map((s) => (
+						<div key={s.id} className="low-stock-row">
+							<ColourDot hex={s.colorHex} />
+							<span className="grow">
+								{s.colorName} {s.material}
+							</span>
+							<span className={`badge tone-${stockLevel(s)}`}>{fmtGrams(s.remainingGrams)} left</span>
+						</div>
+					))}
+				</Link>
+			)}
+		</section>
 	);
 }
 
@@ -269,16 +327,14 @@ function PrinterCard({ printer: p, spools, maxUsage, onChange }: { printer: Prin
 						<span>
 							{p.spool.colorName} {p.spool.material}
 						</span>
-						<span className={`muted small ${p.spool.remainingGrams < p.spool.lowThresholdGrams ? "low" : ""}`}>
-							{fmtGrams(p.spool.remainingGrams)} left
-						</span>
+						<span className={`small stock-text stock-${stockLevel(p.spool)}`}>{fmtGrams(p.spool.remainingGrams)} left</span>
 					</>
 				) : (
 					<span className="muted small">No filament loaded</span>
 				)}
 				{!["printing", "reserved"].includes(p.status) && (
 					<select
-						className="spool-select"
+						className="btn btn-secondary small spool-select"
 						aria-label={`Change filament on ${p.name}`}
 						value=""
 						onChange={async (e) => {
@@ -287,7 +343,7 @@ function PrinterCard({ printer: p, spools, maxUsage, onChange }: { printer: Prin
 							onChange();
 						}}
 					>
-						<option value="">Change…</option>
+						<option value="">{p.spool ? "Swap spool…" : "Load spool…"}</option>
 						{unloaded.map((s) => (
 							<option key={s.id} value={s.id}>
 								{s.colorName} {s.material} ({fmtGrams(s.remainingGrams)})
@@ -298,6 +354,8 @@ function PrinterCard({ printer: p, spools, maxUsage, onChange }: { printer: Prin
 				)}
 			</div>
 
+			{p.spool && <StockBar spool={p.spool} />}
+
 			<div className="usage-line" title="Print time over the last 7 days">
 				<span className="muted small">This week</span>
 				<div className="usage-bar">
@@ -307,8 +365,8 @@ function PrinterCard({ printer: p, spools, maxUsage, onChange }: { printer: Prin
 			</div>
 
 			<div className="actions">
-				<button className="btn btn-ghost small" onClick={() => setEditing((e) => !e)}>
-					{editing ? "Done" : "Settings"}
+				<button className="btn btn-secondary small" aria-expanded={editing} onClick={() => setEditing((e) => !e)}>
+					{editing ? "Close settings" : "Printer settings"}
 				</button>
 			</div>
 			{editing && (
@@ -527,27 +585,24 @@ export function Filament() {
 }
 
 function SpoolRow({ spool: s, printerName, onChange }: { spool: Spool; printerName?: string; onChange: () => void }) {
-	const pct = Math.max(0, Math.min(1, s.remainingGrams / s.initialGrams));
-	const low = s.remainingGrams < s.lowThresholdGrams;
+	const level = stockLevel(s);
 	return (
-		<div className="list-row">
+		<div className="list-row spool-row">
 			<span className="spool-swatch" style={{ background: s.colorHex }} />
 			<div className="grow">
 				<div className="row-title">
-					{s.colorName} {s.material} {low && <span className="badge tone-bad">Low</span>}
+					{s.colorName} {s.material} {level !== "ok" && <span className={`badge tone-${level}`}>{STOCK_LABEL[level]}</span>}
 				</div>
 				<div className="muted small">{printerName ? `Loaded on ${printerName}` : "On the shelf"}</div>
-				<div className="spool-bar">
-					<div style={{ width: `${pct * 100}%`, background: low ? "var(--bad)" : "var(--accent)" }} />
-				</div>
+				<StockBar spool={s} />
 			</div>
-			<div className="right">
-				<div className="row-title">{fmtGrams(s.remainingGrams)}</div>
+			<div className="right spool-amount">
+				<div className={`row-title stock-text stock-${level}`}>{fmtGrams(s.remainingGrams)}</div>
 				<div className="muted small">of {fmtGrams(s.initialGrams)}</div>
 			</div>
-			<div className="actions tight">
+			<div className="actions tight spool-actions">
 				<ActionButton
-					kind="ghost"
+					className="small"
 					onClick={async () => {
 						const v = window.prompt(`Weighed ${s.colorName} ${s.material}? Enter the filament left in grams (without the empty spool):`, String(Math.round(s.remainingGrams)));
 						if (v === null || Number.isNaN(Number(v))) return;
@@ -559,7 +614,7 @@ function SpoolRow({ spool: s, printerName, onChange }: { spool: Spool; printerNa
 					Correct
 				</ActionButton>
 				<ActionButton
-					kind="ghost"
+					className="small"
 					confirm="Mark this spool as used up and remove it?"
 					onClick={async () => {
 						await api(`/spools/${s.id}`, { method: "PATCH", json: { archived: true } });
