@@ -24,9 +24,9 @@ export function isDemo(env: Env): boolean {
 }
 
 /**
- * Real sign-ins must be exactly @student.monash.edu (students) or @monash.edu.
- * No other subdomains are accepted. Demo addresses (@demo.local) only work through
- * the demo login buttons, which is enforced in the /auth/demo route.
+ * Real sign-ins must be exactly @student.monash.edu or @monash.edu — no other
+ * subdomains, no outside-domain allowlist bypass. Demo addresses (@demo.local)
+ * only work through the demo login buttons in demo mode.
  */
 export const STUDENT_DOMAIN = "student.monash.edu";
 export const STAFF_DOMAIN = "monash.edu";
@@ -40,18 +40,16 @@ export function monashEmailDomain(email: string): "student" | "staff" | null {
 	return null;
 }
 
-export function emailAllowed(env: Env, email: string): boolean {
-	if (monashEmailDomain(email)) return true;
-	// Demo mode allows the seeded demo addresses (used by the demo buttons).
-	if (isDemo(env)) return Object.values(DEMO_USERS).some((d) => d.email === email);
-	// Allowlisted technician emails keep working for deployments configured that way.
-	return technicianEmails(env).includes(email);
+/** Sign-in (and any token/session validation) accepts exactly the two Monash domains. */
+export function emailAllowed(_env: Env, email: string): boolean {
+	return monashEmailDomain(email) !== null;
 }
 
-/** @student.monash.edu is always a student: the technician role only comes from @monash.edu allowlist entries. */
+/** A technician is any Monash-domain email on TECHNICIAN_EMAILS (full address match); everyone else is a student.
+ *  Seeded demo accounts keep their fixed roles, but only in demo mode. */
 export function roleForEmail(env: Env, email: string): "student" | "technician" {
-	if (monashEmailDomain(email) === "student") return "student";
 	if (isDemo(env) && email === DEMO_USERS.technician.email) return "technician";
+	if (!monashEmailDomain(email)) return "student";
 	return technicianEmails(env).includes(email) ? "technician" : "student";
 }
 
@@ -106,6 +104,9 @@ export async function consumeLoginToken(env: Env, token: string): Promise<string
 	)
 		.bind(now(), hash, now())
 		.first<{ email: string }>();
+	// Old links minted before the domain restriction are honoured only for allowed domains;
+	// the token is still marked used so a rejected address can't be replayed.
+	if (res && !emailAllowed(env, res.email)) return null;
 	return res?.email ?? null;
 }
 
@@ -138,6 +139,13 @@ export const loadUser: MiddlewareHandler<AppEnv> = async (c, next) => {
 		)
 			.bind(await sha256(sid), now())
 			.first<UserRow>();
+		// Same policy applies to existing sessions: an account created before the domain
+		// restriction can't ride an old session in. Seeded demo accounts are the only
+		// non-Monash addresses allowed, and only in demo mode.
+		if (user && !emailAllowed(c.env, user.email)) {
+			const demo = isDemo(c.env) && Object.values(DEMO_USERS).some((d) => d.email === user!.email);
+			if (!demo) user = null;
+		}
 	}
 	c.set("user", user);
 	await next();
