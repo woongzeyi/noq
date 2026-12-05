@@ -2,7 +2,7 @@
 // has to run a migration step when deploying. Bump SCHEMA_VERSION and append
 // statements when the schema changes.
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const SCHEMA = [
 	`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -133,4 +133,7 @@ export const SCHEMA = [
 		updated_at INTEGER NOT NULL
 	)`,
 	`CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+	// v2: first-sign-in name confirmation, and who rejected a job.
+	`ALTER TABLE users ADD COLUMN name_set INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE jobs ADD COLUMN rejected_by TEXT`,
 ];
