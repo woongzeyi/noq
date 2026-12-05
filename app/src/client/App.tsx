@@ -1,0 +1,190 @@
+import { useEffect, useState } from "react";
+import type { User } from "../shared/types.ts";
+import { ActionButton, Link, Toasts, api, navigate, post, usePath, usePoll } from "./lib.tsx";
+import { JobDetail, MyPrints, NewPrint } from "./student.tsx";
+import { Approvals, Filament, Printers, Queue, TechSettings, Usage } from "./tech.tsx";
+
+type Config = { demo: boolean; email: boolean; telegram: boolean; ai: boolean };
+
+export function App() {
+	const [user, setUser] = useState<User | null | undefined>(undefined);
+	const [config, setConfig] = useState<Config | null>(null);
+	const path = usePath();
+
+	const loadMe = () => api<{ user: User | null }>("/me").then((r) => setUser(r.user));
+	useEffect(() => {
+		void loadMe();
+		void api<Config>("/config").then(setConfig);
+	}, []);
+
+	if (user === undefined || !config) return <div className="boot" />;
+	if (!user) return (
+		<>
+			<Login config={config} onLogin={loadMe} />
+			<Toasts />
+		</>
+	);
+
+	return (
+		<>
+			<Nav user={user} path={path} onLogout={() => setUser(null)} />
+			<main>{route(path, user, config, loadMe)}</main>
+			<Toasts />
+		</>
+	);
+}
+
+function route(path: string, user: User, config: Config, reloadUser: () => void) {
+	const tech = user.role === "technician";
+	const m = /^\/jobs\/([\w-]+)$/.exec(path);
+	if (m) return <JobDetail id={m[1]!} user={user} />;
+	if (path === "/new") return <NewPrint demo={config.demo} />;
+	if (tech) {
+		if (path === "/" || path === "/tech/approvals") return <Approvals />;
+		if (path === "/tech/printers") return <Printers />;
+		if (path === "/tech/queue") return <Queue />;
+		if (path === "/tech/filament") return <Filament />;
+		if (path === "/tech/usage") return <Usage />;
+		if (path === "/settings") return <TechSettings user={user} config={config} onUserChange={reloadUser} />;
+		if (path === "/prints") return <MyPrints user={user} demo={config.demo} />;
+	} else if (path === "/" || path === "/prints") {
+		return <MyPrints user={user} demo={config.demo} />;
+	}
+	return (
+		<div className="page">
+			<h1>Page not found</h1>
+			<Link to="/">Go home</Link>
+		</div>
+	);
+}
+
+function Nav({ user, path, onLogout }: { user: User; path: string; onLogout: () => void }) {
+	const tech = user.role === "technician";
+	const pending = usePoll<{ jobs: unknown[] }>(tech ? "/jobs?scope=all&status=pending_approval" : null, 8000);
+	const items = tech
+		? [
+				{ to: "/tech/approvals", label: "Approvals", match: ["/", "/tech/approvals"], count: pending.data?.jobs.length },
+				{ to: "/tech/printers", label: "Printers", match: ["/tech/printers"] },
+				{ to: "/tech/queue", label: "Queue", match: ["/tech/queue"] },
+				{ to: "/tech/filament", label: "Filament", match: ["/tech/filament"] },
+				{ to: "/tech/usage", label: "Usage", match: ["/tech/usage"] },
+				{ to: "/settings", label: "Settings", match: ["/settings"] },
+			]
+		: [
+				{ to: "/", label: "My prints", match: ["/", "/prints"] },
+				{ to: "/new", label: "New print", match: ["/new"] },
+			];
+	return (
+		<header className="topbar">
+			<div className="topbar-inner">
+				<Link to="/" className="brand">
+					<span className="brand-mark" aria-hidden="true" />
+					Makerspace Printing
+				</Link>
+				<nav aria-label="Main">
+					{items.map((i) => (
+						<Link key={i.to} to={i.to} className={i.match.includes(path) ? "active" : ""}>
+							{i.label}
+							{!!i.count && <span className="count">{i.count}</span>}
+						</Link>
+					))}
+				</nav>
+				<div className="who">
+					<span className="muted small">
+						{user.name} · {tech ? "Lab technician" : "Student"}
+					</span>
+					<ActionButton
+						kind="ghost"
+						onClick={async () => {
+							await post("/auth/logout");
+							navigate("/", true);
+							onLogout();
+						}}
+					>
+						Sign out
+					</ActionButton>
+				</div>
+			</div>
+		</header>
+	);
+}
+
+function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
+	const [email, setEmail] = useState("");
+	const [sent, setSent] = useState(false);
+	const [devLink, setDevLink] = useState<string | null>(null);
+	const [error, setError] = useState<string | null>(new URLSearchParams(location.search).get("error") === "expired" ? "That sign-in link has expired or was already used. Get a new one." : null);
+
+	const demo = (as: string) => async () => {
+		await post("/auth/demo", { as });
+		navigate("/", true);
+		onLogin();
+	};
+
+	return (
+		<div className="login">
+			<div className="login-card card">
+				<div className="brand big">
+					<span className="brand-mark" aria-hidden="true" />
+					Makerspace Printing
+				</div>
+				<p className="muted">Submit 3D prints, see when it's your turn, and collect them when they're done.</p>
+				{sent ? (
+					<div className="sent">
+						<h2>Check your email</h2>
+						<p>We sent a sign-in link to {email}.</p>
+						{devLink && (
+							<p className="small">
+								Email isn't set up on this demo, so here's the link: <a href={devLink}>sign in</a>
+							</p>
+						)}
+						<button className="btn btn-ghost" onClick={() => setSent(false)}>
+							Use a different email
+						</button>
+					</div>
+				) : (
+					<form
+						onSubmit={async (e) => {
+							e.preventDefault();
+							setError(null);
+							try {
+								const r = await post<{ devLink?: string }>("/auth/request", { email });
+								setDevLink(r.devLink ?? null);
+								setSent(true);
+							} catch (err) {
+								setError(err instanceof Error ? err.message : "Couldn't send the link.");
+							}
+						}}
+					>
+						<label className="field">
+							<span>Email</span>
+							<input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@university.edu.my" />
+						</label>
+						<button className="btn btn-primary wide" type="submit">
+							Email me a sign-in link
+						</button>
+					</form>
+				)}
+				{error && <p className="error-box">{error}</p>}
+				{config.demo && (
+					<div className="demo-box">
+						<p className="small">
+							<b>Trying the demo?</b> Sign in as a sample user. The printers here are simulated and run 60× faster.
+						</p>
+						<div className="actions">
+							<ActionButton kind="primary" onClick={demo("student")}>
+								Student
+							</ActionButton>
+							<ActionButton kind="primary" onClick={demo("technician")}>
+								Lab technician
+							</ActionButton>
+							<ActionButton kind="ghost" onClick={demo("student2")}>
+								Second student
+							</ActionButton>
+						</div>
+					</div>
+				)}
+			</div>
+		</div>
+	);
+}

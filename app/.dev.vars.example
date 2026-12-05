@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local development. .dev.vars is git-ignored. Leave a value empty to switch that feature off.
+TELEGRAM_BOT_TOKEN=
+TELEGRAM_WEBHOOK_SECRET=
+ILMU_API_KEY=

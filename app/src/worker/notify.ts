@@ -1,0 +1,262 @@
+// Notifications: Telegram for technicians, email for students.
+// Both include the plate preview (docs/PROJECT.md section 5.9).
+
+import { fmtDuration, getJob, safeJson, technicians, type JobJoinRow } from "./db.ts";
+
+const esc = (s: string) =>
+	s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+async function previewBytes(env: Env, job: JobJoinRow): Promise<Uint8Array | null> {
+	if (!job.preview_key) return null;
+	const obj = await env.FILES.get(job.preview_key);
+	return obj ? new Uint8Array(await obj.arrayBuffer()) : null;
+}
+
+// ---------------------------------------------------------------- email
+
+export interface EmailMessageInput {
+	to: string;
+	subject: string;
+	heading: string;
+	lines: string[];
+	button?: { label: string; url: string };
+	preview?: Uint8Array | null;
+}
+
+export function emailConfigured(env: Env): boolean {
+	return !!env.EMAIL_FROM;
+}
+
+export async function sendEmail(env: Env, msg: EmailMessageInput): Promise<boolean> {
+	const html = `<!doctype html><html><body style="margin:0;background:#f4f4f5;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#18181b">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
+<table role="presentation" width="480" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:12px;padding:24px">
+<tr><td style="font-size:13px;color:#71717a;padding-bottom:8px">Makerspace 3D printing</td></tr>
+<tr><td style="font-size:20px;font-weight:600;padding-bottom:12px">${esc(msg.heading)}</td></tr>
+${msg.preview ? `<tr><td style="padding-bottom:16px"><img src="cid:plate-preview" alt="Preview of your print on the plate" width="432" style="width:100%;max-width:432px;border-radius:8px;background:#e4e4e7;display:block"></td></tr>` : ""}
+${msg.lines.map((l) => `<tr><td style="font-size:15px;line-height:1.5;padding-bottom:8px">${esc(l)}</td></tr>`).join("")}
+${msg.button ? `<tr><td style="padding-top:12px"><a href="${esc(msg.button.url)}" style="display:inline-block;background:#18181b;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:15px">${esc(msg.button.label)}</a></td></tr>` : ""}
+</table></td></tr></table></body></html>`;
+	const text = [msg.heading, "", ...msg.lines, msg.button ? `\n${msg.button.label}: ${msg.button.url}` : ""].join("\n");
+
+	if (!emailConfigured(env)) {
+		console.log(`[email not configured] to=${msg.to} subject=${msg.subject}\n${text}`);
+		return false;
+	}
+	try {
+		await env.EMAIL.send({
+			from: { email: env.EMAIL_FROM, name: "Makerspace Printing" },
+			to: msg.to,
+			subject: msg.subject,
+			html,
+			text,
+			attachments: msg.preview
+				? [
+						{
+							content: msg.preview,
+							filename: "plate-preview.png",
+							type: "image/png",
+							disposition: "inline",
+							contentId: "plate-preview",
+						},
+					]
+				: undefined,
+		});
+		return true;
+	} catch (e) {
+		const code = e instanceof Error && "code" in e ? (e as { code: string }).code : "";
+		console.error("email send failed", code, e instanceof Error ? e.message : e);
+		return false;
+	}
+}
+
+// ---------------------------------------------------------------- telegram
+
+export function telegramConfigured(env: Env): boolean {
+	return !!env.TELEGRAM_BOT_TOKEN;
+}
+
+export async function telegram(env: Env, method: string, body: Record<string, unknown> | FormData): Promise<any> {
+	if (!telegramConfigured(env)) return null;
+	const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+		method: "POST",
+		...(body instanceof FormData
+			? { body }
+			: { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
+	});
+	const data = (await res.json().catch(() => null)) as { ok: boolean; result?: unknown; description?: string } | null;
+	if (!data?.ok) console.error(`telegram ${method} failed`, data?.description);
+	return data?.result ?? null;
+}
+
+/** Sends a photo (or plain text if there's no preview) with optional inline buttons. */
+async function sendPhotoMessage(
+	env: Env,
+	chatId: string,
+	caption: string,
+	photo: Uint8Array | null,
+	buttons?: { text: string; callback_data?: string; url?: string }[][],
+): Promise<{ message_id: number } | null> {
+	const replyMarkup = buttons ? JSON.stringify({ inline_keyboard: buttons }) : undefined;
+	if (photo) {
+		const form = new FormData();
+		form.set("chat_id", chatId);
+		form.set("caption", caption.slice(0, 1024));
+		form.set("parse_mode", "HTML");
+		form.set("photo", new Blob([photo], { type: "image/png" }), "plate.png");
+		if (replyMarkup) form.set("reply_markup", replyMarkup);
+		return telegram(env, "sendPhoto", form);
+	}
+	return telegram(env, "sendMessage", {
+		chat_id: chatId,
+		text: caption,
+		parse_mode: "HTML",
+		...(replyMarkup ? { reply_markup: JSON.parse(replyMarkup) } : {}),
+	});
+}
+
+function jobCaption(job: JobJoinRow, headline: string): string {
+	const ai = safeJson<{ summary: string; warnings: string[] } | null>(job.ai, null);
+	const lines = [
+		`<b>${esc(headline)}</b>`,
+		``,
+		`<b>${esc(job.title)}</b> by ${esc(job.owner_name)}`,
+		`${fmtDuration(job.est_seconds)} · ${job.est_grams.toFixed(1)} g ${esc(job.material)} · sliced for ${esc(job.printer_model || "unknown printer")}`,
+	];
+	if (job.note) lines.push(`Note: ${esc(job.note)}`);
+	if (ai?.warnings.length) lines.push(``, `⚠️ ${ai.warnings.map(esc).join("\n⚠️ ")}`);
+	else if (ai?.summary) lines.push(``, `✅ ${esc(ai.summary)}`);
+	return lines.join("\n");
+}
+
+/** Approval request to every technician with Telegram linked. */
+export async function notifyApprovalRequest(env: Env, jobId: string, appUrl: string): Promise<void> {
+	const job = await getJob(env.DB, jobId);
+	if (!job || !telegramConfigured(env)) return;
+	const photo = await previewBytes(env, job);
+	const sent: { chatId: string; messageId: number }[] = [];
+	for (const t of await technicians(env.DB)) {
+		if (!t.telegram_chat_id) continue;
+		const msg = await sendPhotoMessage(env, t.telegram_chat_id, jobCaption(job, "New print to approve"), photo, [
+			[
+				{ text: "✅ Approve", callback_data: `approve:${job.id}` },
+				{ text: "❌ Reject", callback_data: `reject:${job.id}` },
+			],
+			[{ text: "Open in web app", url: `${appUrl}/tech/approvals` }],
+		]);
+		if (msg) sent.push({ chatId: t.telegram_chat_id, messageId: msg.message_id });
+	}
+	await env.DB.prepare(`UPDATE jobs SET telegram_messages = ? WHERE id = ?`)
+		.bind(JSON.stringify(sent), job.id)
+		.run();
+}
+
+/** Replaces the buttons on earlier approval messages once someone has decided. */
+export async function closeApprovalMessages(env: Env, jobId: string, outcome: string): Promise<void> {
+	const job = await getJob(env.DB, jobId);
+	if (!job || !telegramConfigured(env)) return;
+	const sent = safeJson<{ chatId: string; messageId: number }[]>(job.telegram_messages, []);
+	const caption = `${jobCaption(job, "Print request")}\n\n<b>${esc(outcome)}</b>`;
+	await Promise.all(
+		sent.map(async (m) => {
+			const r = await telegram(env, "editMessageCaption", {
+				chat_id: m.chatId,
+				message_id: m.messageId,
+				caption: caption.slice(0, 1024),
+				parse_mode: "HTML",
+			});
+			// Text-only messages (no preview) need editMessageText instead.
+			if (!r)
+				await telegram(env, "editMessageText", {
+					chat_id: m.chatId,
+					message_id: m.messageId,
+					text: caption,
+					parse_mode: "HTML",
+				});
+		}),
+	);
+}
+
+/** Any other technician alert (failure, manual print to start, low filament). */
+export async function notifyTechnicians(env: Env, headline: string, jobId?: string, extra?: string): Promise<void> {
+	if (!telegramConfigured(env)) return;
+	const job = jobId ? await getJob(env.DB, jobId) : null;
+	const photo = job ? await previewBytes(env, job) : null;
+	const caption = (job ? jobCaption(job, headline) : `<b>${esc(headline)}</b>`) + (extra ? `\n\n${esc(extra)}` : "");
+	for (const t of await technicians(env.DB)) {
+		if (t.telegram_chat_id) await sendPhotoMessage(env, t.telegram_chat_id, caption, photo);
+	}
+}
+
+// ---------------------------------------------------------------- student emails
+
+export type StudentNotice =
+	| "approved"
+	| "rejected"
+	| "printing"
+	| "slot_offered"
+	| "done"
+	| "failed"
+	| "slot_expired";
+
+export async function notifyStudent(env: Env, jobId: string, kind: StudentNotice, appUrl: string): Promise<void> {
+	const job = await getJob(env.DB, jobId);
+	if (!job) return;
+	const preview = await previewBytes(env, job);
+	const where = job.printer_name ? ` on ${job.printer_name}` : "";
+	const link = { label: "View your print", url: `${appUrl}/jobs/${job.id}` };
+	const copy: Record<StudentNotice, { subject: string; heading: string; lines: string[] }> = {
+		approved: {
+			subject: `Approved: ${job.title}`,
+			heading: "Your print was approved",
+			lines: [`"${job.title}" is in the queue. We'll email you when it starts.`],
+		},
+		rejected: {
+			subject: `Not approved: ${job.title}`,
+			heading: "Your print wasn't approved",
+			lines: [
+				`"${job.title}" was not approved by the lab technician.`,
+				job.reject_reason ? `Reason: ${job.reject_reason}` : "",
+			].filter(Boolean),
+		},
+		printing: {
+			subject: `Printing: ${job.title}`,
+			heading: "Your print has started",
+			lines: [`"${job.title}" is printing${where}. Estimated time: ${fmtDuration(job.est_seconds)}.`],
+		},
+		slot_offered: {
+			subject: `Your turn: ${job.title}`,
+			heading: "It's your turn to print",
+			lines: [
+				`Go to the lab and start "${job.title}"${where}.`,
+				job.slot_expires_at
+					? `Start it before ${new Date(job.slot_expires_at).toLocaleTimeString("en-MY", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit" })}, then tap "I've started it" in the app. If you don't, the slot goes to the next person.`
+					: "",
+				"Collect your print as soon as it finishes.",
+			].filter(Boolean),
+		},
+		done: {
+			subject: `Ready to collect: ${job.title}`,
+			heading: "Your print is ready to collect",
+			lines: [
+				`"${job.title}" finished${where}.`,
+				"Please collect it soon. The next person's print can't start until the plate is cleared. Tap \"Collected\" in the app when you have it.",
+			],
+		},
+		failed: {
+			subject: `Print failed: ${job.title}`,
+			heading: "Your print failed",
+			lines: [
+				`"${job.title}" stopped${where}${job.failure_reason ? `: ${job.failure_reason}` : "."}`,
+				"You can put it back in the queue from the app with one tap.",
+			],
+		},
+		slot_expired: {
+			subject: `Slot missed: ${job.title}`,
+			heading: "Your print slot expired",
+			lines: [`You didn't start "${job.title}" in time, so it's back in the queue. We'll offer you the next free printer.`],
+		},
+	};
+	const c = copy[kind];
+	await sendEmail(env, { to: job.owner_email, ...c, button: link, preview });
+}

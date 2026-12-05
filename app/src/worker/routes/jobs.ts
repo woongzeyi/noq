@@ -1,0 +1,353 @@
+// Jobs: upload + parse, submit, approve/reject, manual print actions, collection, re-queue.
+
+import { Hono, type Context } from "hono";
+import { requireTech, requireUser, type AppEnv } from "../auth.ts";
+import { prePrintCheck } from "../ai.ts";
+import {
+	JOB_SELECT,
+	eventStmt,
+	getJob,
+	getSettings,
+	jobFromRow,
+	newId,
+	now,
+	queuePositions,
+	type JobJoinRow,
+} from "../db.ts";
+import { closeApprovalMessages, notifyApprovalRequest, notifyStudent } from "../notify.ts";
+import { clearBed, finishJob, requestStop, requeue, startPrinting, tick } from "../scheduler.ts";
+import { NotSlicedError, parse3mf } from "../threemf.ts";
+import { ctxOf } from "./ctx.ts";
+import type { JobEvent } from "../../shared/types.ts";
+
+const MAX_UPLOAD = 60 * 1024 * 1024;
+
+export const jobs = new Hono<AppEnv>();
+jobs.use(requireUser);
+
+/** Upload a sliced .3mf: parse it, store it, run the pre-print check. Creates a draft job. */
+jobs.post("/upload", async (c) => {
+	const user = c.get("user")!;
+	const form = await c.req.formData().catch(() => null);
+	const file = form?.get("file");
+	if (!(file instanceof File)) return c.json({ error: "Attach a .3mf file." }, 400);
+	if (!file.name.toLowerCase().endsWith(".3mf"))
+		return c.json({ error: "Only sliced Bambu Studio .3mf files are accepted." }, 400);
+	if (file.size > MAX_UPLOAD) return c.json({ error: "File is larger than 60 MB." }, 400);
+
+	const bytes = new Uint8Array(await file.arrayBuffer());
+	let parsed;
+	try {
+		parsed = parse3mf(bytes);
+	} catch (e) {
+		const status = e instanceof NotSlicedError ? 422 : 400;
+		return c.json({ error: e instanceof Error ? e.message : "Couldn't read this file." }, status);
+	}
+
+	const id = newId("job_");
+	const fileKey = `jobs/${id}/${file.name.replace(/[^\w.-]+/g, "_")}`;
+	const previewKey = parsed.preview ? `jobs/${id}/preview.png` : null;
+	await c.env.FILES.put(fileKey, bytes, { httpMetadata: { contentType: "application/vnd.ms-package.3dmanufacturing-3dmodel+xml" } });
+	if (previewKey) await c.env.FILES.put(previewKey, parsed.preview!, { httpMetadata: { contentType: "image/png" } });
+
+	const ai = await prePrintCheck(c.env, parsed, file.name);
+	const t = now();
+	const title = (parsed.objectNames[0] || file.name.replace(/\.gcode\.3mf$|\.3mf$/i, "")).slice(0, 80);
+	await c.env.DB.prepare(
+		`INSERT INTO jobs (id, user_id, title, filename, file_key, preview_key, size_bytes, plate_index, est_seconds, est_grams,
+		   material, color_hex, printer_model, filaments, ai, status, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+	)
+		.bind(
+			id,
+			user.id,
+			title,
+			file.name,
+			fileKey,
+			previewKey,
+			file.size,
+			parsed.plateIndex,
+			parsed.estSeconds,
+			parsed.estGrams,
+			parsed.material,
+			parsed.colorHex,
+			parsed.printerModel,
+			JSON.stringify(parsed.filaments),
+			JSON.stringify(ai),
+			t,
+			t,
+		)
+		.run();
+	return c.json({ job: jobFromRow((await getJob(c.env.DB, id))!) });
+});
+
+/** Submit a draft for approval. */
+jobs.post("/:id/submit", async (c) => {
+	const user = c.get("user")!;
+	const body = await c.req.json<{ title?: string; note?: string }>().catch(() => ({}) as { title?: string; note?: string });
+	const job = await getJob(c.env.DB, c.req.param("id"));
+	if (!job || job.user_id !== user.id) return c.json({ error: "Not found." }, 404);
+	if (job.status !== "draft") return c.json({ error: "Already submitted." }, 409);
+
+	const settings = await getSettings(c.env.DB);
+	if (user.role !== "technician") {
+		const waiting = await c.env.DB.prepare(
+			`SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND status IN ('pending_approval','queued')`,
+		)
+			.bind(user.id)
+			.first<{ n: number }>();
+		if ((waiting?.n ?? 0) >= settings.maxQueuedPerUser)
+			return c.json(
+				{
+					error: `You already have ${waiting!.n} print${waiting!.n === 1 ? "" : "s"} waiting. The limit is ${settings.maxQueuedPerUser}; submit this one after one of them starts.`,
+				},
+				429,
+			);
+	}
+
+	const t = now();
+	await c.env.DB.batch([
+		c.env.DB.prepare(
+			`UPDATE jobs SET status = 'pending_approval', title = ?, note = ?, queue_pos = ?, updated_at = ? WHERE id = ?`,
+		).bind((body.title || job.title).slice(0, 80), (body.note || "").slice(0, 500), t, t, job.id),
+		eventStmt(c.env.DB, "submitted", "Submitted for approval.", { jobId: job.id }),
+	]);
+	c.executionCtx.waitUntil(notifyApprovalRequest(c.env, job.id, c.get("appUrl")));
+	return c.json({ job: jobFromRow((await getJob(c.env.DB, job.id))!) });
+});
+
+jobs.get("/", async (c) => {
+	const user = c.get("user")!;
+	await tick(ctxOf(c));
+	const scope = c.req.query("scope");
+	let rows: JobJoinRow[];
+	if (user.role === "technician" && scope === "all") {
+		const status = c.req.query("status");
+		const q = status
+			? c.env.DB.prepare(`${JOB_SELECT} WHERE j.status IN (${status.split(",").map(() => "?").join(",")}) ORDER BY j.priority DESC, j.queue_pos ASC, j.updated_at DESC LIMIT 200`).bind(...status.split(","))
+			: c.env.DB.prepare(`${JOB_SELECT} WHERE j.status != 'draft' ORDER BY j.updated_at DESC LIMIT 200`);
+		rows = (await q.all<JobJoinRow>()).results;
+	} else {
+		rows = (
+			await c.env.DB.prepare(`${JOB_SELECT} WHERE j.user_id = ? AND j.status != 'draft' ORDER BY j.created_at DESC LIMIT 100`)
+				.bind(user.id)
+				.all<JobJoinRow>()
+		).results;
+	}
+	const pos = await queuePositions(c.env.DB);
+	return c.json({ jobs: rows.map((r) => jobFromRow(r, pos.get(r.id) ?? null)) });
+});
+
+jobs.get("/:id", async (c) => {
+	const user = c.get("user")!;
+	await tick(ctxOf(c));
+	const job = await getJob(c.env.DB, c.req.param("id"));
+	if (!job || (job.user_id !== user.id && user.role !== "technician")) return c.json({ error: "Not found." }, 404);
+	const pos = await queuePositions(c.env.DB);
+	const { results: events } = await c.env.DB.prepare(
+		`SELECT id, type, message, created_at AS createdAt FROM events WHERE job_id = ? ORDER BY created_at ASC`,
+	)
+		.bind(job.id)
+		.all<JobEvent>();
+	return c.json({ job: jobFromRow(job, pos.get(job.id) ?? null), events });
+});
+
+/** Plate preview image. Private to the owner and technicians. */
+jobs.get("/:id/preview", async (c) => {
+	const user = c.get("user")!;
+	const job = await getJob(c.env.DB, c.req.param("id"));
+	if (!job || (job.user_id !== user.id && user.role !== "technician")) return c.json({ error: "Not found." }, 404);
+	if (!job.preview_key) return c.json({ error: "No preview." }, 404);
+	const obj = await c.env.FILES.get(job.preview_key);
+	if (!obj) return c.json({ error: "No preview." }, 404);
+	return new Response(obj.body, { headers: { "content-type": "image/png", "cache-control": "private, max-age=86400" } });
+});
+
+/** Original .3mf. Technicians always; owners for their own file (e.g. student self-print). */
+jobs.get("/:id/file", async (c) => {
+	const user = c.get("user")!;
+	const job = await getJob(c.env.DB, c.req.param("id"));
+	if (!job || (job.user_id !== user.id && user.role !== "technician")) return c.json({ error: "Not found." }, 404);
+	const obj = await c.env.FILES.get(job.file_key);
+	if (!obj) return c.json({ error: "File missing." }, 404);
+	return new Response(obj.body, {
+		headers: {
+			"content-type": "application/octet-stream",
+			"content-disposition": `attachment; filename="${job.filename.replace(/"/g, "")}"`,
+		},
+	});
+});
+
+// ---------------------------------------------------------------- technician decisions
+
+export async function approveJob(c: { env: Env }, ctx: ReturnType<typeof ctxOf>, jobId: string, techId: string, techName: string) {
+	const t = now();
+	const res = await c.env.DB.prepare(
+		`UPDATE jobs SET status = 'queued', approved_by = ?, updated_at = ? WHERE id = ? AND status = 'pending_approval'`,
+	)
+		.bind(techId, t, jobId)
+		.run();
+	if (!res.meta.changes) return false;
+	await eventStmt(c.env.DB, "approved", `Approved by ${techName}.`, { jobId }).run();
+	ctx.bg(notifyStudent(c.env, jobId, "approved", ctx.appUrl));
+	ctx.bg(closeApprovalMessages(c.env, jobId, `Approved by ${techName}`));
+	await tick(ctx);
+	return true;
+}
+
+export async function rejectJob(c: { env: Env }, ctx: ReturnType<typeof ctxOf>, jobId: string, techName: string, reason: string) {
+	const t = now();
+	const res = await c.env.DB.prepare(
+		`UPDATE jobs SET status = 'rejected', reject_reason = ?, updated_at = ? WHERE id = ? AND status = 'pending_approval'`,
+	)
+		.bind(reason || null, t, jobId)
+		.run();
+	if (!res.meta.changes) return false;
+	await eventStmt(c.env.DB, "rejected", `Rejected by ${techName}${reason ? `: ${reason}` : "."}`, { jobId }).run();
+	ctx.bg(notifyStudent(c.env, jobId, "rejected", ctx.appUrl));
+	ctx.bg(closeApprovalMessages(c.env, jobId, `Rejected by ${techName}${reason ? `: ${reason}` : ""}`));
+	return true;
+}
+
+jobs.post("/:id/approve", requireTech, async (c) => {
+	const u = c.get("user")!;
+	const ok = await approveJob(c, ctxOf(c), c.req.param("id"), u.id, u.name);
+	return ok ? c.json({ ok }) : c.json({ error: "This job isn't waiting for approval." }, 409);
+});
+
+jobs.post("/:id/reject", requireTech, async (c) => {
+	const u = c.get("user")!;
+	const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: "" }));
+	const ok = await rejectJob(c, ctxOf(c), c.req.param("id"), u.name, (reason || "").slice(0, 300));
+	return ok ? c.json({ ok }) : c.json({ error: "This job isn't waiting for approval." }, 409);
+});
+
+/** Technician: move a queued job up, down, or to the top. */
+jobs.post("/:id/priority", requireTech, async (c) => {
+	const { action } = await c.req.json<{ action: "top" | "up" | "down" | "normal" }>();
+	const id = c.req.param("id");
+	const db = c.env.DB;
+	const { results } = await db
+		.prepare(`SELECT id, priority, queue_pos FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`)
+		.all<{ id: string; priority: number; queue_pos: number }>();
+	const i = results.findIndex((r) => r.id === id);
+	if (i < 0) return c.json({ error: "Only queued jobs can be moved." }, 409);
+	const me = results[i]!;
+	if (action === "top") {
+		const top = results[0]!;
+		await db.prepare(`UPDATE jobs SET priority = ?, queue_pos = ? WHERE id = ?`).bind(top.priority + 1, me.queue_pos, id).run();
+	} else if (action === "normal") {
+		await db.prepare(`UPDATE jobs SET priority = 0 WHERE id = ?`).bind(id).run();
+	} else {
+		const other = results[action === "up" ? i - 1 : i + 1];
+		if (other) {
+			// Swap places (priority and position) with the neighbour.
+			await db.batch([
+				db.prepare(`UPDATE jobs SET priority = ?, queue_pos = ? WHERE id = ?`).bind(other.priority, other.queue_pos, me.id),
+				db.prepare(`UPDATE jobs SET priority = ?, queue_pos = ? WHERE id = ?`).bind(me.priority, me.queue_pos, other.id),
+			]);
+		}
+	}
+	await tick(ctxOf(c));
+	return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- printing actions
+
+async function loadForAction(c: Context<AppEnv>) {
+	const user = c.get("user")!;
+	const job = await getJob(c.env.DB, c.req.param("id")!);
+	if (!job) return { user, job: null, isOwner: false, isTech: false };
+	return { user, job, isOwner: job.user_id === user.id, isTech: user.role === "technician" };
+}
+
+/** Manual modes: the technician (tech_manual) or the owner (student_self) has started the print. */
+jobs.post("/:id/started", async (c) => {
+	const { user, job, isOwner, isTech } = await loadForAction(c);
+	if (!job) return c.json({ error: "Not found." }, 404);
+	const allowed = isTech || (isOwner && job.printer_mode === "student_self");
+	if (!allowed || job.printer_mode === "auto" || job.printer_mode === "simulated")
+		return c.json({ error: "You can't start this print." }, 403);
+	const ok = await startPrinting(ctxOf(c), job.id, `marked by ${user.name}`);
+	return ok ? c.json({ ok }) : c.json({ error: "This print isn't waiting to start." }, 409);
+});
+
+/** Manual modes: print finished. */
+jobs.post("/:id/done", async (c) => {
+	const { job, isOwner, isTech } = await loadForAction(c);
+	if (!job) return c.json({ error: "Not found." }, 404);
+	if (!(isTech || (isOwner && job.printer_mode === "student_self")) || job.printer_mode === "auto" || job.printer_mode === "simulated")
+		return c.json({ error: "Only the printer reports this." }, 403);
+	const ok = await finishJob(ctxOf(c), job.id, "done", 1);
+	await tick(ctxOf(c));
+	return ok ? c.json({ ok }) : c.json({ error: "This print isn't printing." }, 409);
+});
+
+/** Print failed (manual modes), or technician stops one (any mode). */
+jobs.post("/:id/failed", async (c) => {
+	const { job, isOwner, isTech } = await loadForAction(c);
+	if (!job) return c.json({ error: "Not found." }, 404);
+	const { progress, reason } = await c.req
+		.json<{ progress?: number; reason?: string }>()
+		.catch(() => ({ progress: undefined, reason: undefined }));
+	const manual = job.printer_mode === "tech_manual" || job.printer_mode === "student_self";
+	if (!(isTech || (isOwner && job.printer_mode === "student_self"))) return c.json({ error: "Not allowed." }, 403);
+	const ctx = ctxOf(c);
+	if (!manual) {
+		await requestStop(ctx, job.id, (reason || "Stopped by technician").slice(0, 200));
+		return c.json({ ok: true });
+	}
+	const p = typeof progress === "number" ? progress : job.progress;
+	const ok = await finishJob(ctx, job.id, "failed", p, (reason || "").slice(0, 200) || undefined);
+	return ok ? c.json({ ok }) : c.json({ error: "This print isn't printing." }, 409);
+});
+
+/** Owner or technician has collected the print / cleared the plate. Nobody else can. */
+jobs.post("/:id/collect", async (c) => {
+	const { user, job, isOwner, isTech } = await loadForAction(c);
+	if (!job) return c.json({ error: "Not found." }, 404);
+	if (!isOwner && !isTech) return c.json({ error: "Only the owner or a lab technician can collect this print." }, 403);
+	const ok = await clearBed(ctxOf(c), job.id, user.id);
+	return ok ? c.json({ ok }) : c.json({ error: "Nothing to collect." }, 409);
+});
+
+jobs.post("/:id/requeue", async (c) => {
+	const { job, isOwner, isTech } = await loadForAction(c);
+	if (!job || (!isOwner && !isTech)) return c.json({ error: "Not found." }, 404);
+	const r = await requeue(ctxOf(c), job.id);
+	if (r === "plate") return c.json({ error: "Clear the failed print off the plate first, then try again." }, 409);
+	return r === "ok" ? c.json({ ok: true }) : c.json({ error: "Only approved prints that failed or were cancelled can be re-queued." }, 409);
+});
+
+/** Owner withdraws a job that hasn't started, or declines a self-print slot. */
+jobs.post("/:id/cancel", async (c) => {
+	const { job, isOwner, isTech } = await loadForAction(c);
+	if (!job || (!isOwner && !isTech)) return c.json({ error: "Not found." }, 404);
+	if (job.status === "printing") {
+		if (!isTech) return c.json({ error: "Ask a lab technician to stop a print that's running." }, 403);
+		await requestStop(ctxOf(c), job.id, "Stopped by technician");
+		return c.json({ ok: true });
+	}
+	const ok = await finishJob(ctxOf(c), job.id, "cancelled", 0, isOwner ? "Withdrawn by owner" : "Cancelled by technician");
+	return ok ? c.json({ ok }) : c.json({ error: "This print can't be cancelled now." }, 409);
+});
+
+/** Student self-print: give the offered slot back and wait for the next one. */
+jobs.post("/:id/decline-slot", async (c) => {
+	const { job, isOwner } = await loadForAction(c);
+	if (!job || !isOwner || job.status !== "slot_offered") return c.json({ error: "No slot to decline." }, 409);
+	const t = now();
+	await c.env.DB.batch([
+		c.env.DB.prepare(
+			`UPDATE jobs SET status = 'queued', printer_id = NULL, spool_id = NULL, slot_expires_at = NULL, queue_pos = ?, updated_at = ?
+			 WHERE id = ? AND status = 'slot_offered'`,
+		).bind(t, t, job.id),
+		c.env.DB.prepare(`UPDATE printers SET status = 'idle', current_job_id = NULL WHERE id = ? AND current_job_id = ?`).bind(
+			job.printer_id,
+			job.id,
+		),
+		eventStmt(c.env.DB, "slot_declined", "Slot declined; moved to the back of the queue.", { jobId: job.id }),
+	]);
+	await tick(ctxOf(c));
+	return c.json({ ok: true });
+});
