@@ -235,6 +235,7 @@ function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
 	const [email, setEmail] = useState("");
 	const [sent, setSent] = useState(false);
 	const [devLink, setDevLink] = useState<string | null>(null);
+	const [showDemo, setShowDemo] = useState(true);
 	const [error, setError] = useState<string | null>(new URLSearchParams(location.search).get("error") === "expired" ? "That sign-in link has expired or was already used. Get a new one." : null);
 
 	const demo = (as: string) => async () => {
@@ -269,6 +270,10 @@ function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
 						onSubmit={async (e) => {
 							e.preventDefault();
 							setError(null);
+							if (!/^[^@\s]+@(student\.monash\.edu|monash\.edu)$/.test(email.trim().toLowerCase())) {
+								setError("Sign in with your @student.monash.edu or @monash.edu email address.");
+								return;
+							}
 							try {
 								const r = await post<{ devLink?: string }>("/auth/request", { email });
 								setDevLink(r.devLink ?? null);
@@ -280,7 +285,7 @@ function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
 					>
 						<label className="field">
 							<span>Email</span>
-							<input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@university.edu.my" />
+							<input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@student.monash.edu" />
 						</label>
 						<button className="btn btn-primary wide" type="submit">
 							Email me a sign-in link
@@ -288,7 +293,7 @@ function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
 					</form>
 				)}
 				{error && <p className="error-box">{error}</p>}
-				{config.demo && (
+				{config.demo && showDemo && (
 					<div className="demo-box">
 						<p className="small">
 							<b>Trying the demo?</b> Sign in as a sample user. The printers here are simulated and run 60× faster.
@@ -303,6 +308,15 @@ function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
 					</div>
 				)}
 			</div>
+			{config.demo && (
+				<button
+					className="demo-fab"
+					title={showDemo ? "Hide the demo choices" : "Show the demo choices"}
+					onClick={() => setShowDemo((v) => !v)}
+				>
+					Demo
+				</button>
+			)}
 		</div>
 	);
 }
