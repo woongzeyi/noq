@@ -915,21 +915,92 @@ tr:last-child td {
 	flex-direction: column;
 	gap: 14px;
 }
-.demo-box {
-	border-top: 1px solid var(--border);
-	padding-top: 14px;
+/* ---------------------------------------------------------------- demo launcher */
+.demo-launcher {
+	position: fixed;
+	right: 20px;
+	bottom: 20px;
+	z-index: 40;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-end;
+	gap: 10px;
+}
+.demo-fab {
+	width: 60px;
+	height: 60px;
+	border-radius: 16px;
+	border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
+	background: var(--surface);
+	color: var(--accent);
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	font: inherit;
+	font-size: 11px;
+	font-weight: 650;
+	cursor: pointer;
+	box-shadow: 0 6px 20px rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.08);
+	transition:
+		transform 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+		background 0.12s;
+}
+.demo-fab:hover {
+	background: var(--accent-soft);
+}
+.demo-fab:active {
+	transform: scale(0.96);
+}
+.demo-fab[aria-expanded="true"] {
+	background: var(--accent);
+	color: var(--accent-text);
+}
+.demo-panel {
+	width: min(300px, calc(100vw - 40px));
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
+	box-shadow: 0 12px 36px rgb(0 0 0 / 0.16), 0 2px 6px rgb(0 0 0 / 0.08);
+	transform-origin: bottom right;
+	animation: demo-panel-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.demo-choices {
-	display: grid;
-	grid-template-columns: 1fr 1fr;
-	gap: 8px;
+.demo-panel h2 {
+	font-size: 16px;
+	margin: 0;
 }
-.demo-box > .btn-ghost {
-	align-self: center;
-	font-size: 13px;
+.demo-panel p {
+	margin: 0;
+}
+.demo-panel-users {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-top: 4px;
+}
+.demo-panel-users .btn {
+	justify-content: flex-start;
+}
+@keyframes demo-panel-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px) scale(0.98);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.demo-panel {
+		animation: none;
+	}
+}
+/* Keep the last bit of every page, and toasts, clear of the launcher. */
+body:has(.demo-launcher) main {
+	padding-bottom: 104px;
+}
+@media (max-width: 640px) {
+	body:has(.demo-launcher) .toasts {
+		bottom: 92px;
+	}
 }
 
 /* ---------------------------------------------------------------- approvals: all clear */
