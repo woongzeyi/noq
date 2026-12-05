@@ -39,8 +39,8 @@ app.use(async (c, next) => {
 			.bind(appUrl)
 			.run(),
 	);
-	// Previews have no Cron Trigger, so run the scheduler from requests instead, at most once a minute.
-	if (c.env.PREVIEW === "true") c.executionCtx.waitUntil(previewTick(c.env, appUrl, c.executionCtx));
+	// Staging has no Cron Trigger, so run the scheduler from requests instead, at most once a minute.
+	if (c.env.STAGING === "true") c.executionCtx.waitUntil(stagingTick(c.env, appUrl, c.executionCtx));
 	await next();
 });
 
@@ -121,11 +121,11 @@ app.route("/", admin);
 
 app.all("*", (c) => c.json({ error: "Not found." }, 404));
 
-async function previewTick(env: Env, appUrl: string, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<void> {
+async function stagingTick(env: Env, appUrl: string, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<void> {
 	const now = Date.now();
 	// Claim this minute atomically so concurrent requests don't tick twice.
 	const claimed = await env.DB.prepare(
-		`INSERT INTO meta (key, value) VALUES ('preview_tick', ?1)
+		`INSERT INTO meta (key, value) VALUES ('staging_tick', ?1)
 		 ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE CAST(meta.value AS INTEGER) <= ?1 - 60000`,
 	)
 		.bind(String(now))
