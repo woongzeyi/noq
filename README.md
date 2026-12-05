@@ -2,7 +2,7 @@
 
 A scheduler for a makerspace's shared 3D printers. Students drag in a sliced Bambu Studio `.3mf`. The app reads the print time, filament and a preview of the plate. The lab technician approves it from the website or Telegram, and the job goes to the free printer with the right filament that has been used least this week. Filament is deducted from the spool automatically, replacing the hand-kept spreadsheet.
 
-Built for the **ILMUcode: Jom Bina Hackathon 2026**. Design and decisions: [docs/PROJECT.md](docs/PROJECT.md).
+Built for the **ILMUcode: Jom Bina Hackathon 2026**. Design and decisions: [docs/PROJECT.md](docs/PROJECT.md). What's left to do and who's doing it: [TODO.md](TODO.md).
 
 ```
 app/      Web app + API (Cloudflare Workers, D1, R2, React). Everything judges and users touch.

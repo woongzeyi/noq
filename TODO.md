@@ -1,0 +1,47 @@
+# To do
+
+Live: https://jom-bina.gweetah.workers.dev (demo mode: use the **Student** / **Lab technician** sign-in buttons).
+How it works: [docs/PROJECT.md](docs/PROJECT.md). Setup and deploy: [README.md](README.md).
+
+Tick items off here as they're done.
+
+## Sat 5 Dec
+
+- [ ] **Jing Wen:** ask campus whether a makerspace A1 can go into LAN-only mode with Developer mode on. This decides between automatic printing and a manual mode for Monday.
+- [ ] **Jing Wen:** book the Monday session with Mr Khilal / Fadhlur (interview, using the app, feedback). Proof of real use carries a large share of the score.
+- [ ] **Ze Yi:** add Rainbow, Jing Wen and Joelton as collaborators on this repo.
+- [ ] **Ze Yi:** send the team the live link.
+- [ ] **Anyone with Bambu Studio:** slice anything for the A1, use *File → Export → Export plate sliced file*, and send the `.gcode.3mf` to Ze Yi. The file parser and plate preview haven't been checked against a real file yet.
+- [ ] **Ze Yi:** create the Telegram bot with @BotFather. Set the token as a secret ([README → Configuration](README.md#configuration)) and put the bot username in `app/cloudflare.config.ts`.
+
+## Optional, whenever
+
+- [ ] **Ze Yi:** invite teammates to the Cloudflare team account. Only needed for logs and secrets; deploying works through GitHub.
+- [ ] **Anyone:** find the ILMU API details (base URL, model name, key). Until then the pre-print check uses simple rules, which is fine for the demo.
+- [ ] **Anyone:** check the official T&Cs: commit window (1–7 Dec?), scoring, the real-use proof format, whether ILMU tools must be used.
+- [ ] **Team:** pick the product name, **PrintQ** or **Giliran**, then change "Makerspace Printing" in the app.
+
+## Sun 6 Dec: Rainbow
+
+- [ ] Go through every flow on the live site as a student and as a technician, and fix or polish what's rough.
+- [ ] Work on a branch, then merge into `main`. **Merging into `main` deploys to the live site automatically.**
+- [ ] If campus says no to connecting printers, test the **Technician prints** and **Students print** modes properly.
+
+## Mon 7 Dec: Jing Wen + Joelton
+
+- [ ] Switch to the real setup: set `DEMO_MODE` to `"false"` and fill in `TECHNICIAN_EMAILS` in `app/cloudflare.config.ts`, then add the real printers and spools and load each spool onto its printer ([README → Going live](README.md#going-live-at-the-makerspace)).
+- [ ] Choose each printer's mode (**Printers → Settings**) depending on the campus answer.
+- [ ] If automatic printing is allowed: run the bridge on a laptop and do a small test print with someone at the printer ([bridge/README.md](bridge/README.md)).
+- [ ] Record the demo video (interview, using the app, feedback) and collect screenshots plus a quote.
+- [ ] **Code freeze at 23:59.**
+
+## Tue 8 Dec (before 12:00 PM)
+
+- [ ] Submit: repo link, video, proof of real use. Make the repo public if the submission requires it.
+- [ ] Don't merge anything into `main` during judging (9–14 Dec). Every merge changes the live site.
+
+## Known gaps (not blocking the demo)
+
+- **Student emails** need a domain on Cloudflare Email Service. Without one, students only see updates on the website, and on the demo site the sign-in link appears on screen.
+- **The bridge** has never run against a real printer.
+- **There are no automated tests.** Everything was checked by hand.
