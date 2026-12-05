@@ -1,9 +1,40 @@
 import { bindings, defineConfig, triggers } from "cf/config";
+import { execSync } from "node:child_process";
 import * as entrypoint from "./src/worker/index.ts" with { type: "cf-worker" };
 
-// Staging: the `staging` branch deploys to https://staging-jom-bina.gweetah.workers.dev (see scripts/deploy-staging.sh).
-// Cloudflare builds it as a "Preview", hence `isPreview`. Staging has its own database and bucket, never the live site's.
-export default defineConfig(({ isPreview: isStaging }) => ({
+// Three kinds of site (see "Staging and branch sites" in the README):
+//   live    `main`     https://jom-bina.gweetah.workers.dev
+//   staging `staging`  https://staging-jom-bina.gweetah.workers.dev
+//   branch  any other  https://<branch>-jom-bina.gweetah.workers.dev
+// Cloudflare builds every branch except main as a "Preview", hence `isPreview`. Staging and branch sites
+// never touch the live site's data: staging has its own database, each branch gets its own database
+// (created on its first deploy), and they share one file bucket (files are stored under unique keys).
+
+/** The branch being deployed: set by Workers Builds, or read from git for a deploy by hand. */
+function currentBranch(): string {
+	if (process.env.WORKERS_CI_BRANCH) return process.env.WORKERS_CI_BRANCH;
+	try {
+		return execSync("git rev-parse --abbrev-ref HEAD", { encoding: "utf8" }).trim();
+	} catch {
+		return "unknown";
+	}
+}
+
+/** A branch name made safe for a database name: lowercase letters, digits and dashes. */
+function slug(branch: string): string {
+	return (
+		branch
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, "-")
+			.replace(/^-+|-+$/g, "")
+			.slice(0, 40) || "unnamed"
+	);
+}
+
+export default defineConfig(({ isPreview }) => {
+	const site = !isPreview ? "live" : currentBranch() === "staging" ? "staging" : "branch";
+	const live = site === "live";
+	return {
 	// The team account ("Jom-bina Gweetah"). Deploys from a login without access to it fail instead of going elsewhere.
 	accountId: "ef68f172fa153d01a000c684652fd7ab",
 	worker: {
@@ -15,19 +46,23 @@ export default defineConfig(({ isPreview: isStaging }) => ({
 			runWorkerFirst: ["/api/*"],
 		},
 		// Advances simulated printers, expires slot offers, dispatches queued jobs.
-		// Cron Triggers don't run on staging; there STAGING="true" makes requests do the same work instead.
-		triggers: isStaging ? [] : [triggers.scheduled({ schedule: "* * * * *" })],
+		// Cron Triggers only run on the live site; elsewhere requests do the same work (see SITE).
+		triggers: live ? [triggers.scheduled({ schedule: "* * * * *" })] : [],
 		env: {
-			DB: isStaging
-				? bindings.d1({ name: "jom-bina-staging-db", id: "e958465f-bac2-4999-aabb-61b234a5cdcc" })
-				: bindings.d1({ name: "jom-bina-db", id: "abee4326-d8c9-4ffb-912e-f8a50bd34156" }),
-			FILES: bindings.r2({ name: isStaging ? "jom-bina-staging-files" : "jom-bina-files" }),
+			DB:
+				site === "live"
+					? bindings.d1({ name: "jom-bina-db", id: "abee4326-d8c9-4ffb-912e-f8a50bd34156" })
+					: site === "staging"
+						? bindings.d1({ name: "jom-bina-staging-db", id: "e958465f-bac2-4999-aabb-61b234a5cdcc" })
+						: // No id: Cloudflare creates this branch's database on its first deploy.
+							bindings.d1({ name: `jom-bina-${slug(currentBranch())}-db` }),
+			FILES: bindings.r2({ name: live ? "jom-bina-files" : "jom-bina-staging-files" }),
 			EMAIL: bindings.sendEmail(),
 
 			// "true" on the public playtest deployment: demo logins, sample file, seeded data.
 			DEMO_MODE: bindings.text("true"),
-			// "true" on staging. Never set it on the live site.
-			STAGING: bindings.text(isStaging ? "true" : "false"),
+			// "live", "staging" or "branch". Anything but "live" runs the scheduler from requests (no cron there).
+			SITE: bindings.text(site),
 			// Sender address on a domain onboarded to Cloudflare Email Service. Empty = emails are only logged.
 			EMAIL_FROM: bindings.text(""),
 			// Comma-separated emails that get the technician role on first login.
@@ -38,12 +73,13 @@ export default defineConfig(({ isPreview: isStaging }) => ({
 			ILMU_API_BASE: bindings.text(""),
 			ILMU_MODEL: bindings.text(""),
 			// Telegram bot username (without @), used to build the link-your-account deep link.
-			// Empty on staging: only the live site may own the bot's webhook.
-			TELEGRAM_BOT_USERNAME: bindings.text(isStaging ? "" : "gweetah_bot"),
+			// Empty off the live site: only the live site may own the bot's webhook.
+			TELEGRAM_BOT_USERNAME: bindings.text(live ? "gweetah_bot" : ""),
 
 			// Optional secrets (set with `cf workers secrets update`, see the README):
 			// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, ILMU_API_KEY. Typed in src/worker/secrets.d.ts.
 			// Not declared here so the app deploys without them; each feature switches off when its secret is missing.
 		},
 	},
-}));
+};
+});

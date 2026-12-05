@@ -40,13 +40,17 @@ Live: **https://jom-bina.gweetah.workers.dev** (team Cloudflare account "Jom-bin
 
 `cloudflare.config.ts` is the source of truth: `--force` means a deploy overwrites any variable changed in the dashboard. Change settings in the file, not the dashboard. Secrets aren't affected.
 
-### Staging
+### Staging and branch sites
 
-**Pushing to `staging` deploys the staging site** at **https://staging-jom-bina.gweetah.workers.dev**. Try changes there before merging into `main`. No other branch is deployed. Workers Builds runs `scripts/deploy-staging.sh` for every other branch, and it skips everything except `staging`.
+**Every branch has its own site.** Push a branch and a minute or two later it's at `https://<branch>-jom-bina.gweetah.workers.dev`. Workers Builds runs `scripts/deploy-branch.sh` for every branch except `main`.
 
-- **Separate data:** staging uses the database `jom-bina-staging-db` and bucket `jom-bina-staging-files`, never the live site's.
-- **No Telegram:** staging has no bot secrets, so it can't take over the live bot.
-- **No cron:** staging has no Cron Trigger. Instead, requests run the scheduler at most once a minute (`STAGING="true"`), so simulated printers only move while someone is using the site.
+- **Staging:** the `staging` branch, at **https://staging-jom-bina.gweetah.workers.dev**. Merge into `staging` to try changes together before they go to `main`.
+- **Branch sites:** everything works as it does on staging: demo logins, sample files, uploads and the simulated printers.
+- **Separate data:** the live site, staging and each branch have their own database. A branch's database, `jom-bina-<branch>-db`, is created on its first deploy. Staging and branch sites share the bucket `jom-bina-staging-files`; files are stored under unique keys, so they don't collide. Nothing outside `main` touches live data.
+- **No Telegram:** only the live site has the bot.
+- **No cron:** only the live site has the once-a-minute Cron Trigger. Elsewhere, requests run the scheduler at most once a minute (`SITE` is `staging` or `branch`), so simulated printers only move while someone is using the site.
+- **Older branches:** a branch builds with its own copy of `app/cloudflare.config.ts`. A branch made before 6 Dec gives its site the live database. Merge `main` into it first.
+- **Clean-up:** deleting a branch removes its site but not its database. Delete that by hand: `npx cf d1 list`, then `npx cf d1 delete <id> --force`.
 
 To deploy by hand instead, use the `cf` CLI (already a dev dependency). The project has no Wrangler config, so don't add one. You need to be a member of the team Cloudflare account. `cloudflare.config.ts` pins its account ID, so a deploy from a login without access to it fails instead of going to another account.
 
