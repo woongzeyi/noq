@@ -64,7 +64,9 @@ function ApprovalCard({ job: j, onDone }: { job: JobSummary; onDone: () => void 
 					<span className="muted small">{fmtAgo(j.createdAt)}</span>
 				</div>
 				<div className="meta">
-					<span>{j.ownerName}</span>
+					<span title={j.ownerEmail}>
+						{j.ownerName} · <span className="muted">{j.ownerEmail}</span>
+					</span>
 					<span>{fmtDuration(j.estSeconds)}</span>
 					<span>
 						<ColourDot hex={j.colorHex} /> {fmtGrams(j.estGrams)} {j.material}
