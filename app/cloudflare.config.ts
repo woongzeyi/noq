@@ -8,7 +8,7 @@ import * as entrypoint from "./src/worker/index.ts" with { type: "cf-worker" };
 //   branch  any other  https://<branch>-jom-bina.gweetah.workers.dev
 // Cloudflare builds every branch except main as a "Preview", hence `isPreview`. Staging and branch sites
 // never touch the live site's data: staging has its own database, each branch gets its own database
-// (created on its first deploy), and they share one file bucket (files are stored under unique keys).
+// (created on its first deploy by scripts/deploy-branch.mjs), and they share one file bucket (files are stored under unique keys).
 
 /** The branch being deployed: set by Workers Builds, or read from git for a deploy by hand. */
 function currentBranch(): string {
@@ -54,8 +54,8 @@ export default defineConfig(({ isPreview }) => {
 					? bindings.d1({ name: "jom-bina-db", id: "abee4326-d8c9-4ffb-912e-f8a50bd34156" })
 					: site === "staging"
 						? bindings.d1({ name: "jom-bina-staging-db", id: "e958465f-bac2-4999-aabb-61b234a5cdcc" })
-						: // No id: Cloudflare creates this branch's database on its first deploy.
-							bindings.d1({ name: `jom-bina-${slug(currentBranch())}-db` }),
+						: // scripts/deploy-branch.mjs finds or creates this branch's database and passes its ID.
+							bindings.d1({ name: process.env.BRANCH_DB_NAME ?? `jom-bina-${slug(currentBranch())}-db`, id: process.env.BRANCH_DB_ID }),
 			FILES: bindings.r2({ name: live ? "jom-bina-files" : "jom-bina-staging-files" }),
 			EMAIL: bindings.sendEmail(),
 
