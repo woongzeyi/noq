@@ -74,7 +74,7 @@ export default defineConfig(({ isPreview }) => {
 			ILMU_MODEL: bindings.text(""),
 			// Telegram bot username (without @), used to build the link-your-account deep link.
 			// Empty off the live site: only the live site may own the bot's webhook.
-			TELEGRAM_BOT_USERNAME: bindings.text(live ? "gweetah_bot" : site === "staging" ? "JomBinaTelegramBot" : ""),
+			TELEGRAM_BOT_USERNAME: bindings.text(live ? "gweetah_bot" : site === "staging" ? "TestingGweetahBot" : ""),
 
 			// Optional secrets (set with `cf workers secrets update`, see the README):
 			// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, ILMU_API_KEY. Typed in src/worker/secrets.d.ts.
