@@ -93,8 +93,12 @@ export interface JobSummary {
 	printerId: string | null;
 	printerName: string | null;
 	printerMode: PrinterMode | null;
+	/** Model of the assigned printer (e.g. "A1 mini"), shown with the name once assigned. */
+	printerModelName: string | null;
 	queuePosition: number | null; // 1-based position among queued jobs
 	priority: number;
+	/** True while a technician "Top" boost is active (it can be undone back to the old spot). */
+	wasBoosted: boolean;
 	progress: number; // 0..1
 	slotExpiresAt: number | null;
 	startedAt: number | null;
