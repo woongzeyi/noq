@@ -37,6 +37,22 @@ jobs.post("/upload", async (c) => {
 		return c.json({ error: "Only sliced Bambu Studio .3mf files are accepted." }, 400);
 	if (file.size > MAX_UPLOAD) return c.json({ error: "File is larger than 60 MB." }, 400);
 
+	const settings = await getSettings(c.env.DB);
+	const limit = user.role === "technician" ? Infinity : settings.maxQueuedPerUser;
+	// The per-student limit covers uploads (drafts), submissions and retries alike.
+	const inProgress = await c.env.DB.prepare(
+		`SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND status IN ('draft','pending_approval','queued')`,
+	)
+		.bind(user.id)
+		.first<{ n: number }>();
+	if ((inProgress?.n ?? 0) >= limit)
+		return c.json(
+			{
+				error: `You already have ${inProgress!.n} print${inProgress!.n === 1 ? "" : "s"} uploaded or waiting. The limit is ${settings.maxQueuedPerUser}; submit or withdraw one before adding another.`,
+			},
+			429,
+		);
+
 	const bytes = new Uint8Array(await file.arrayBuffer());
 	let parsed;
 	try {
@@ -55,10 +71,13 @@ jobs.post("/upload", async (c) => {
 	const ai = await prePrintCheck(c.env, parsed, file.name);
 	const t = now();
 	const title = (parsed.objectNames[0] || file.name.replace(/\.gcode\.3mf$|\.3mf$/i, "")).slice(0, 80);
-	await c.env.DB.prepare(
+	// The count check is part of the INSERT so two concurrent uploads can't both pass the
+	// earlier friendly check and exceed the limit.
+	const inserted = await c.env.DB.prepare(
 		`INSERT INTO jobs (id, user_id, title, filename, file_key, preview_key, size_bytes, plate_index, est_seconds, est_grams,
 		   material, color_hex, printer_model, filaments, ai, status, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?)`,
+		 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'draft', ?16, ?17
+		 WHERE (SELECT COUNT(*) FROM jobs WHERE user_id = ?2 AND status IN ('draft','pending_approval','queued')) < ?18`,
 	)
 		.bind(
 			id,
@@ -78,8 +97,10 @@ jobs.post("/upload", async (c) => {
 			JSON.stringify(ai),
 			t,
 			t,
+			user.role === "technician" ? Number.MAX_SAFE_INTEGER : settings.maxQueuedPerUser,
 		)
 		.run();
+	if (!inserted.meta.changes) return c.json({ error: `The per-student limit is ${settings.maxQueuedPerUser} uploads/waits. Finish or withdraw one first.` }, 429);
 	return c.json({ job: jobFromRow((await getJob(c.env.DB, id))!) });
 });
 
@@ -108,12 +129,34 @@ jobs.post("/:id/submit", async (c) => {
 	}
 
 	const t = now();
-	await c.env.DB.batch([
-		c.env.DB.prepare(
-			`UPDATE jobs SET status = 'pending_approval', title = ?, note = ?, queue_pos = ?, updated_at = ? WHERE id = ?`,
-		).bind((body.title || job.title).slice(0, 80), (body.note || "").slice(0, 500), t, t, job.id),
-		eventStmt(c.env.DB, "submitted", "Submitted for approval.", { jobId: job.id }),
-	]);
+	// The limit check is inside the UPDATE so two concurrent submits can't both slip past
+	// the friendly check above and exceed the limit.
+	const res = await c.env.DB.prepare(
+		`UPDATE jobs SET status = 'pending_approval', title = ?2, note = ?3, queue_pos = ?4, updated_at = ?5
+		 WHERE id = ?1 AND status = 'draft'
+		   AND (?6 = 1 OR (SELECT COUNT(*) FROM jobs WHERE user_id = ?7 AND status IN ('pending_approval','queued')) < ?8)`,
+	)
+		.bind(
+			job.id,
+			(body.title || job.title).slice(0, 80),
+			(body.note || "").slice(0, 500),
+			t,
+			t,
+			user.role === "technician" ? 1 : 0,
+			user.id,
+			user.role === "technician" ? Number.MAX_SAFE_INTEGER : settings.maxQueuedPerUser,
+		)
+		.run();
+	if (!res.meta.changes) {
+		// Distinguish "already submitted" from "limit hit just now".
+		const now2 = await getJob(c.env.DB, job.id);
+		if (now2 && now2.status !== "draft") return c.json({ error: "Already submitted." }, 409);
+		return c.json(
+			{ error: `You already have ${settings.maxQueuedPerUser} prints waiting; submit this one after one of them starts.` },
+			429,
+		);
+	}
+	await eventStmt(c.env.DB, "submitted", "Submitted for approval.", { jobId: job.id }).run();
 	c.executionCtx.waitUntil(notifyApprovalRequest(c.env, job.id, c.get("appUrl")));
 	return c.json({ job: jobFromRow((await getJob(c.env.DB, job.id))!) });
 });
@@ -224,22 +267,45 @@ jobs.post("/:id/reject", requireTech, async (c) => {
 	return ok ? c.json({ ok }) : c.json({ error: "This job isn't waiting for approval." }, 409);
 });
 
-/** Technician: move a queued job up, down, or to the top. */
+/** Technician: move a queued job up, down, or to the top. "top" is reversible with "undo_top". */
 jobs.post("/:id/priority", requireTech, async (c) => {
-	const { action } = await c.req.json<{ action: "top" | "up" | "down" | "normal" }>();
+	const { action } = await c.req.json<{ action: "top" | "up" | "down" | "normal" | "undo_top" }>();
 	const id = c.req.param("id");
 	const db = c.env.DB;
 	const { results } = await db
-		.prepare(`SELECT id, priority, queue_pos FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`)
-		.all<{ id: string; priority: number; queue_pos: number }>();
+		.prepare(`SELECT id, priority, queue_pos, previous_priority, previous_queue_pos FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`)
+		.all<{ id: string; priority: number; queue_pos: number; previous_priority: number | null; previous_queue_pos: number | null }>();
 	const i = results.findIndex((r) => r.id === id);
 	if (i < 0) return c.json({ error: "Only queued jobs can be moved." }, 409);
 	const me = results[i]!;
 	if (action === "top") {
 		const top = results[0]!;
-		await db.prepare(`UPDATE jobs SET priority = ?, queue_pos = ? WHERE id = ?`).bind(top.priority + 1, me.queue_pos, id).run();
+		// Repeated Top on an already-boosted job is a no-op: the conditional UPDATE keeps the
+		// original pre-boost spot intact even if two technicians (or double-taps) race.
+		await db
+			.prepare(
+				`UPDATE jobs SET priority = ?, queue_pos = ?, previous_priority = ?, previous_queue_pos = ?
+				 WHERE id = ? AND status = 'queued' AND previous_priority IS NULL`,
+			)
+			.bind(top.priority + 1, me.queue_pos, me.priority, me.queue_pos, id)
+			.run();
+	} else if (action === "undo_top") {
+		// Only reverses a boost; a job that was never boosted keeps its current spot.
+		if (me.previous_priority === null) {
+			return c.json({ error: "This job hasn't been moved to the top." }, 409);
+		}
+		// Restores the job's own pre-Top priority/position, whatever other jobs were boosted
+		// since; the guard stops a concurrent second Undo from doing anything.
+		await db
+			.prepare(
+				`UPDATE jobs SET priority = previous_priority, queue_pos = previous_queue_pos,
+				   previous_priority = NULL, previous_queue_pos = NULL
+				 WHERE id = ? AND previous_priority IS NOT NULL`,
+			)
+			.bind(id)
+			.run();
 	} else if (action === "normal") {
-		await db.prepare(`UPDATE jobs SET priority = 0 WHERE id = ?`).bind(id).run();
+		await db.prepare(`UPDATE jobs SET priority = 0, previous_priority = NULL, previous_queue_pos = NULL WHERE id = ?`).bind(id).run();
 	} else {
 		const other = results[action === "up" ? i - 1 : i + 1];
 		if (other) {
@@ -318,6 +384,8 @@ jobs.post("/:id/requeue", async (c) => {
 	if (!job || (!isOwner && !isTech)) return c.json({ error: "Not found." }, 404);
 	const r = await requeue(ctxOf(c), job.id);
 	if (r === "plate") return c.json({ error: "Clear the failed print off the plate first, then try again." }, 409);
+	if (r === "limit")
+		return c.json({ error: `The per-student limit is ${await getSettings(c.env.DB).then((s) => s.maxQueuedPerUser)} waiting prints; wait for one to start before printing this again.` }, 429);
 	return r === "ok" ? c.json({ ok: true }) : c.json({ error: "Only approved prints that failed or were cancelled can be re-queued." }, 409);
 });
 
