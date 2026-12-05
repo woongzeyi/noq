@@ -39,7 +39,15 @@ export async function ensureSchema(db: D1Database): Promise<void> {
 		.first<{ value: string }>()
 		.catch(() => null);
 	if (!row || Number(row.value) < SCHEMA_VERSION) {
-		await db.batch(SCHEMA.map((sql) => db.prepare(sql)));
+		// Statements are applied one by one so a partially-applied migration can resume:
+		// CREATE TABLE IF NOT EXISTS and duplicate-column ALTERs are safe to re-run.
+		for (const sql of SCHEMA) {
+			await db.prepare(sql).run().catch((e) => {
+				if (!/duplicate column|already exists/i.test(e instanceof Error ? e.message : String(e))) throw e;
+			});
+		}
+		// v1→v2: users who signed up before names were confirmed keep their saved name.
+		await db.prepare(`UPDATE users SET name_set = 1 WHERE name_set = 0 AND TRIM(name) != ''`).run();
 		await db
 			.prepare(
 				`INSERT INTO meta (key, value) VALUES ('schema_version', ?)
@@ -136,6 +144,7 @@ export interface JobRow {
 	ai: string | null;
 	status: JobStatus;
 	reject_reason: string | null;
+	rejected_by: string | null;
 	approved_by: string | null;
 	priority: number;
 	queue_pos: number | null;
@@ -187,6 +196,7 @@ export interface UserRow {
 	role: "student" | "technician";
 	telegram_chat_id: string | null;
 	created_at: number;
+	name_set?: number;
 }
 
 export function spoolFromRow(r: SpoolRow): Spool {
@@ -247,6 +257,7 @@ export function jobFromRow(r: JobJoinRow, queuePosition: number | null = null): 
 		gramsUsed: r.grams_used,
 		collectedAt: r.collected_at,
 		rejectReason: r.reject_reason,
+		rejectedBy: r.rejected_by,
 		failureReason: r.failure_reason,
 		createdAt: r.created_at,
 		updatedAt: r.updated_at,
