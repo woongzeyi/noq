@@ -12,5 +12,5 @@
 		"verbatimModuleSyntax": true,
 		"skipLibCheck": true
 	},
-	"include": ["src/worker", "src/shared", "test", "cloudflare.config.ts", ".cloudflare/types"]
+	"include": ["src/worker", "src/shared", "test", "cloudflare.config.ts", "config-env.d.ts", ".cloudflare/types"]
 }
