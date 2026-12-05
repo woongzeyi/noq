@@ -1,0 +1,16 @@
+# Copy to config.toml (which is git-ignored) and fill in. Never commit access codes or tokens.
+
+# The deployed web app, e.g. https://jom-bina.<your-subdomain>.workers.dev
+api_base = "http://localhost:8787"
+
+# Web app → Settings → Bridge laptops → Create bridge token
+bridge_token = "bridge_..."
+
+# One block per printer. printer_id: web app → Printers → (printer) → Settings.
+# host: the printer's IP on the LAN. serial and access_code: printer screen →
+# Settings → WLAN / LAN-only mode (Developer mode must be on).
+[[printers]]
+printer_id = "prn_..."
+host = "192.168.1.50"
+serial = "03919A..."
+access_code = "12345678"

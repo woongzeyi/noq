@@ -1,0 +1,141 @@
+// Types shared by the Worker API and the React client.
+
+export type Role = "student" | "technician";
+
+export interface User {
+	id: string;
+	email: string;
+	name: string;
+	role: Role;
+	telegramLinked: boolean;
+}
+
+/** How a printer gets its jobs started. See docs/PROJECT.md section 5.3. */
+export type PrinterMode = "auto" | "tech_manual" | "student_self" | "simulated";
+
+export type PrinterStatus =
+	| "idle" // free; can take a job if the bed is clear
+	| "reserved" // a job is assigned but not printing yet (dispatching, waiting for technician or student)
+	| "printing"
+	| "awaiting_clear" // finished or failed; waiting for someone to collect / clear the bed
+	| "offline"; // taken out of rotation by the technician
+
+export interface Printer {
+	id: string;
+	name: string;
+	model: string; // "A1", "A1 mini", ...
+	mode: PrinterMode;
+	status: PrinterStatus;
+	bedClear: boolean;
+	currentJobId: string | null;
+	spool: Spool | null;
+	lastSeenAt: number | null; // auto mode: last status from the bridge
+	usageSeconds7d: number;
+	currentJob: JobSummary | null;
+}
+
+export interface Spool {
+	id: string;
+	material: string;
+	colorHex: string; // "#RRGGBB"
+	colorName: string;
+	initialGrams: number;
+	remainingGrams: number;
+	lowThresholdGrams: number;
+	printerId: string | null;
+	archived: boolean;
+}
+
+export type JobStatus =
+	| "draft" // uploaded and parsed, not submitted yet
+	| "pending_approval"
+	| "rejected"
+	| "queued"
+	| "assigned" // auto: dispatching to the printer; tech_manual: waiting for technician to start
+	| "slot_offered" // student_self: student must start it within the slot window
+	| "printing"
+	| "done" // finished; waiting for collection
+	| "collected"
+	| "failed"
+	| "cancelled";
+
+export interface AiCheck {
+	source: "ilmu" | "rules";
+	summary: string;
+	warnings: string[];
+}
+
+export interface FilamentUse {
+	type: string;
+	colorHex: string;
+	grams: number;
+}
+
+export interface JobSummary {
+	id: string;
+	title: string;
+	status: JobStatus;
+	ownerId: string;
+	ownerName: string;
+	ownerEmail: string;
+	filename: string;
+	estSeconds: number;
+	estGrams: number;
+	material: string;
+	colorHex: string;
+	printerModel: string;
+	filaments: FilamentUse[];
+	hasPreview: boolean;
+	ai: AiCheck | null;
+	note: string;
+	printerId: string | null;
+	printerName: string | null;
+	printerMode: PrinterMode | null;
+	queuePosition: number | null; // 1-based position among queued jobs
+	priority: number;
+	progress: number; // 0..1
+	slotExpiresAt: number | null;
+	startedAt: number | null;
+	finishedAt: number | null;
+	gramsUsed: number | null; // set once a print attempt ended (filament was deducted)
+	collectedAt: number | null;
+	rejectReason: string | null;
+	failureReason: string | null;
+	createdAt: number;
+	updatedAt: number;
+	attempts: number;
+}
+
+export interface JobEvent {
+	id: string;
+	type: string;
+	message: string;
+	createdAt: number;
+}
+
+export interface Settings {
+	maxQueuedPerUser: number; // jobs a student may have waiting (pending_approval + queued)
+	maxPrintingPerUser: number; // jobs a student may have on printers at once
+	colorMatch: "strict" | "material_only";
+	requeuePosition: "keep" | "back";
+	slotWindowMinutes: number; // student self-print: time to start the print
+	openingHours: { enabled: boolean; open: string; close: string }; // "08:00", "18:00", Malaysia time
+	simSpeed: number; // simulated printers: how many times faster than real time
+	approvalMode: "every_job"; // "auto-approve small jobs" can be added later
+}
+
+export interface UsageStats {
+	perPrinter: { printerId: string; name: string; seconds7d: number; grams7d: number }[];
+	perMaterial30d: { material: string; grams: number }[];
+	perUser30d: { userId: string; name: string; grams: number; jobs: number }[];
+	recent: {
+		jobId: string;
+		title: string;
+		ownerName: string;
+		printerName: string;
+		grams: number;
+		seconds: number;
+		outcome: string;
+		createdAt: number;
+	}[];
+}

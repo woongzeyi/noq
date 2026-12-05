@@ -1,0 +1,474 @@
+// Student side: my prints, new print (drag and drop), print detail.
+
+import { useRef, useState } from "react";
+import type { JobEvent, JobSummary, Printer, User } from "../shared/types.ts";
+import {
+	ActionButton,
+	ColourDot,
+	Link,
+	Preview,
+	ProgressBar,
+	STATUS_LABEL,
+	StatusBadge,
+	api,
+	fmtAgo,
+	fmtDateTime,
+	fmtDuration,
+	fmtGrams,
+	fmtTime,
+	navigate,
+	post,
+	toast,
+	usePoll,
+} from "./lib.tsx";
+
+const SAMPLES = [
+	{ file: "phone-stand.gcode.3mf", label: "Phone stand (A1, white PLA)" },
+	{ file: "cable-clips.gcode.3mf", label: "Cable clips (A1 mini, black PLA)" },
+	{ file: "desk-organiser.gcode.3mf", label: "Desk organiser (long print, shows warnings)" },
+];
+
+// ---------------------------------------------------------------- my prints
+
+export function MyPrints({ user, demo }: { user: User; demo: boolean }) {
+	const { data, reload } = usePoll<{ jobs: JobSummary[] }>("/jobs");
+	const printers = usePoll<{ printers: Printer[] }>("/printers", 10000);
+	const jobs = data?.jobs ?? [];
+	const active = jobs.filter((j) => !["collected", "rejected", "cancelled"].includes(j.status));
+	const past = jobs.filter((j) => ["collected", "rejected", "cancelled"].includes(j.status));
+	const free = printers.data?.printers.filter((p) => p.status === "idle" && p.bedClear).length;
+
+	return (
+		<div className="page">
+			<header className="page-head">
+				<div>
+					<h1>My prints</h1>
+					<p className="muted">
+						Hi {user.name.split(" ")[0]}.{" "}
+						{printers.data &&
+							(free ? `${free} of ${printers.data.printers.length} printers are free right now.` : "All printers are busy right now.")}
+					</p>
+				</div>
+				<Link to="/new" className="btn btn-primary">
+					New print
+				</Link>
+			</header>
+
+			{data && !jobs.length && (
+				<div className="empty">
+					<h2>No prints yet</h2>
+					<p>Slice your model in Bambu Studio, export the sliced plate as a .3mf, and drop it in.</p>
+					<Link to="/new" className="btn btn-primary">
+						Submit your first print
+					</Link>
+					{demo && <p className="muted small">On this demo you can use a sample file instead.</p>}
+				</div>
+			)}
+
+			{active.length > 0 && (
+				<section className="stack">
+					{active.map((j) => (
+						<JobCard key={j.id} job={j} onChange={reload} />
+					))}
+				</section>
+			)}
+
+			{past.length > 0 && (
+				<section>
+					<h2 className="section-title">Earlier</h2>
+					<div className="list">
+						{past.map((j) => (
+							<Link key={j.id} to={`/jobs/${j.id}`} className="list-row">
+								<Preview job={j} size="sm" />
+								<div className="grow">
+									<div className="row-title">{j.title}</div>
+									<div className="muted small">
+										{fmtAgo(j.updatedAt)} · {fmtGrams(j.gramsUsed ?? j.estGrams)} {j.material}
+									</div>
+								</div>
+								<StatusBadge status={j.status} />
+							</Link>
+						))}
+					</div>
+				</section>
+			)}
+		</div>
+	);
+}
+
+function JobCard({ job: j, onChange }: { job: JobSummary; onChange: () => void }) {
+	return (
+		<article className="card job-card">
+			<Link to={`/jobs/${j.id}`} className="job-card-preview">
+				<Preview job={j} size="md" />
+			</Link>
+			<div className="job-card-body">
+				<div className="job-card-head">
+					<Link to={`/jobs/${j.id}`} className="row-title">
+						{j.title}
+					</Link>
+					<StatusBadge status={j.status} />
+				</div>
+				<div className="meta">
+					<span>{fmtDuration(j.estSeconds)}</span>
+					<span>
+						<ColourDot hex={j.colorHex} /> {fmtGrams(j.estGrams)} {j.material}
+					</span>
+					{j.printerName && <span>{j.printerName}</span>}
+				</div>
+				<StatusLine job={j} />
+				<OwnerActions job={j} onChange={onChange} />
+			</div>
+		</article>
+	);
+}
+
+/** One sentence that tells the student what happens next. */
+function StatusLine({ job: j }: { job: JobSummary }) {
+	switch (j.status) {
+		case "pending_approval":
+			return <p className="status-line">The lab technician will review it soon.</p>;
+		case "queued":
+			return (
+				<p className="status-line">
+					{j.queuePosition === 1 ? "Next in line" : `Position ${j.queuePosition} in the queue`}. It starts on the first free printer
+					with {j.material} loaded.
+				</p>
+			);
+		case "assigned":
+			return (
+				<p className="status-line">
+					{j.printerMode === "tech_manual" ? `The technician will start it on ${j.printerName}.` : `Sending to ${j.printerName}…`}
+				</p>
+			);
+		case "slot_offered":
+			return (
+				<p className="status-line strong">
+					Go to the lab and start it on {j.printerName} before {j.slotExpiresAt ? fmtTime(j.slotExpiresAt) : "the slot ends"}.
+				</p>
+			);
+		case "printing": {
+			const left = Math.max(0, j.estSeconds * (1 - j.progress));
+			return (
+				<div className="status-line">
+					<ProgressBar value={j.progress} label="Print progress" />
+					<span className="muted small">
+						{Math.round(j.progress * 100)}% · about {fmtDuration(left)} left
+					</span>
+				</div>
+			);
+		}
+		case "done":
+			return <p className="status-line strong">Finished on {j.printerName}. Please collect it. The next print can't start until you do.</p>;
+		case "failed":
+			return <p className="status-line">It stopped at {Math.round(j.progress * 100)}%{j.failureReason ? `: ${j.failureReason}` : "."}</p>;
+		case "rejected":
+			return <p className="status-line">{j.rejectReason ? `Reason: ${j.rejectReason}` : "No reason given."}</p>;
+		default:
+			return null;
+	}
+}
+
+function OwnerActions({ job: j, onChange }: { job: JobSummary; onChange: () => void }) {
+	const act = (path: string, msg: string, body?: unknown) => async () => {
+		await post(`/jobs/${j.id}/${path}`, body);
+		toast(msg);
+		onChange();
+	};
+	const buttons = [];
+	if (j.status === "slot_offered") {
+		buttons.push(
+			<ActionButton key="s" kind="primary" onClick={act("started", "Marked as started.")}>
+				I've started it
+			</ActionButton>,
+			<ActionButton key="d" kind="ghost" onClick={act("decline-slot", "Slot given back.")}>
+				Can't make it
+			</ActionButton>,
+			<a key="f" className="btn btn-secondary" href={`/api/jobs/${j.id}/file`}>
+				Download file
+			</a>,
+		);
+	}
+	if (j.status === "printing" && j.printerMode === "student_self") {
+		buttons.push(
+			<ActionButton key="d" kind="primary" onClick={act("done", "Marked as finished.")}>
+				It's finished
+			</ActionButton>,
+			<ActionButton
+				key="f"
+				kind="ghost"
+				onClick={async () => {
+					const pct = window.prompt("Roughly how far did it get? (0 to 100%)", "50");
+					if (pct === null) return;
+					await act("failed", "Marked as failed.", { progress: Number(pct) / 100 || 0 })();
+				}}
+			>
+				It failed
+			</ActionButton>,
+		);
+	}
+	const onPlate = j.status === "done" || ((j.status === "failed" || j.status === "cancelled") && j.gramsUsed !== null && !j.collectedAt);
+	if (onPlate)
+		buttons.push(
+			<ActionButton key="c" kind="primary" onClick={act("collect", j.status === "done" ? "Collected. Enjoy!" : "Plate cleared.")}>
+				{j.status === "done" ? "Collected" : "I've cleared the plate"}
+			</ActionButton>,
+		);
+	if ((j.status === "failed" || (j.status === "cancelled" && j.attempts > 0)) && !onPlate)
+		buttons.push(
+			<ActionButton key="r" onClick={act("requeue", "Back in the queue.")}>
+				Print again
+			</ActionButton>,
+		);
+	if (["pending_approval", "queued"].includes(j.status))
+		buttons.push(
+			<ActionButton key="x" kind="ghost" confirm="Withdraw this print?" onClick={act("cancel", "Withdrawn.")}>
+				Withdraw
+			</ActionButton>,
+		);
+	return buttons.length ? <div className="actions">{buttons}</div> : null;
+}
+
+// ---------------------------------------------------------------- new print
+
+export function NewPrint({ demo }: { demo: boolean }) {
+	const [draft, setDraft] = useState<JobSummary | null>(null);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const [drag, setDrag] = useState(false);
+	const [title, setTitle] = useState("");
+	const [note, setNote] = useState("");
+	const input = useRef<HTMLInputElement>(null);
+
+	const upload = async (file: File) => {
+		setError(null);
+		setBusy(true);
+		try {
+			const form = new FormData();
+			form.set("file", file);
+			const { job } = await api<{ job: JobSummary }>("/jobs/upload", { method: "POST", body: form });
+			setDraft(job);
+			setTitle(job.title);
+		} catch (e) {
+			setError(e instanceof Error ? e.message : "Upload failed.");
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const useSample = async (file: string) => {
+		const res = await fetch(`/samples/${file}`);
+		await upload(new File([await res.blob()], file));
+	};
+
+	if (draft) {
+		return (
+			<div className="page narrow">
+				<header className="page-head">
+					<h1>Check your print</h1>
+				</header>
+				<div className="card review">
+					<Preview job={draft} size="lg" />
+					<p className="muted small center">This is what's on the plate. Make sure it's the right file.</p>
+					<dl className="facts">
+						<div>
+							<dt>Print time</dt>
+							<dd>{fmtDuration(draft.estSeconds)}</dd>
+						</div>
+						<div>
+							<dt>Filament</dt>
+							<dd>
+								<ColourDot hex={draft.colorHex} /> {fmtGrams(draft.estGrams)} {draft.material}
+							</dd>
+						</div>
+						<div>
+							<dt>Sliced for</dt>
+							<dd>{draft.printerModel || "Unknown printer"}</dd>
+						</div>
+					</dl>
+					{draft.ai && (
+						<div className={`ai-box ${draft.ai.warnings.length ? "tone-warn" : "tone-good"}`}>
+							<div className="ai-head">
+								Pre-print check{draft.ai.source === "ilmu" ? " (AI)" : ""}
+							</div>
+							<p>{draft.ai.summary}</p>
+							{draft.ai.warnings.length > 0 && (
+								<ul>
+									{draft.ai.warnings.map((w) => (
+										<li key={w}>{w}</li>
+									))}
+								</ul>
+							)}
+							{draft.ai.warnings.length > 0 && <p className="small muted">You can still submit. The technician will see these notes too.</p>}
+						</div>
+					)}
+					<label className="field">
+						<span>Name</span>
+						<input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} />
+					</label>
+					<label className="field">
+						<span>Note for the technician (optional)</span>
+						<textarea value={note} maxLength={500} rows={2} onChange={(e) => setNote(e.target.value)} placeholder="e.g. for my FYP prototype, due Friday" />
+					</label>
+					<div className="actions">
+						<ActionButton
+							kind="primary"
+							onClick={async () => {
+								await post(`/jobs/${draft.id}/submit`, { title, note });
+								toast("Sent for approval.");
+								navigate("/");
+							}}
+						>
+							Send for approval
+						</ActionButton>
+						<button className="btn btn-ghost" onClick={() => setDraft(null)}>
+							Choose another file
+						</button>
+					</div>
+				</div>
+			</div>
+		);
+	}
+
+	return (
+		<div className="page narrow">
+			<header className="page-head">
+				<h1>New print</h1>
+			</header>
+			<div
+				className={`dropzone ${drag ? "drag" : ""} ${busy ? "busy" : ""}`}
+				onDragOver={(e) => {
+					e.preventDefault();
+					setDrag(true);
+				}}
+				onDragLeave={() => setDrag(false)}
+				onDrop={(e) => {
+					e.preventDefault();
+					setDrag(false);
+					const f = e.dataTransfer.files[0];
+					if (f) void upload(f);
+				}}
+				onClick={() => input.current?.click()}
+				role="button"
+				tabIndex={0}
+				onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && input.current?.click()}
+			>
+				<input
+					ref={input}
+					type="file"
+					accept=".3mf"
+					hidden
+					onChange={(e) => {
+						const f = e.target.files?.[0];
+						if (f) void upload(f);
+						e.target.value = "";
+					}}
+				/>
+				{busy ? (
+					<p className="drop-title">Reading your file…</p>
+				) : (
+					<>
+						<p className="drop-title">Drop your sliced .3mf here</p>
+						<p className="muted">or click to choose a file</p>
+					</>
+				)}
+			</div>
+			{error && <p className="error-box">{error}</p>}
+			<div className="help">
+				<h2 className="section-title">How to get the right file</h2>
+				<ol>
+					<li>Open your model in Bambu Studio and pick the lab's printer (A1 or A1 mini).</li>
+					<li>
+						Click <b>Slice plate</b>.
+					</li>
+					<li>
+						Use <b>File → Export → Export plate sliced file</b>. You get a <code>.gcode.3mf</code>.
+					</li>
+				</ol>
+			</div>
+			{demo && (
+				<div className="help">
+					<h2 className="section-title">No file? Try a sample</h2>
+					<div className="actions">
+						{SAMPLES.map((s) => (
+							<ActionButton key={s.file} onClick={() => useSample(s.file)} disabled={busy}>
+								{s.label}
+							</ActionButton>
+						))}
+					</div>
+				</div>
+			)}
+		</div>
+	);
+}
+
+// ---------------------------------------------------------------- detail
+
+export function JobDetail({ id, user }: { id: string; user: User }) {
+	const { data, error, reload } = usePoll<{ job: JobSummary; events: JobEvent[] }>(`/jobs/${id}`);
+	if (error) return <div className="page"><p className="error-box">{error}</p></div>;
+	if (!data) return <div className="page"><p className="muted">Loading…</p></div>;
+	const j = data.job;
+	const isOwner = j.ownerId === user.id;
+	return (
+		<div className="page narrow">
+			<header className="page-head">
+				<div>
+					<h1>{j.title}</h1>
+					<p className="muted">
+						{isOwner ? "Your print" : `By ${j.ownerName}`} · submitted {fmtDateTime(j.createdAt)}
+					</p>
+				</div>
+				<StatusBadge status={j.status} />
+			</header>
+			<div className="card review">
+				<Preview job={j} size="lg" />
+				<StatusLine job={j} />
+				{isOwner && <OwnerActions job={j} onChange={reload} />}
+				<dl className="facts">
+					<div>
+						<dt>Print time</dt>
+						<dd>{fmtDuration(j.estSeconds)}</dd>
+					</div>
+					<div>
+						<dt>Filament</dt>
+						<dd>
+							<ColourDot hex={j.colorHex} /> {fmtGrams(j.gramsUsed ?? j.estGrams)} {j.material}
+						</dd>
+					</div>
+					<div>
+						<dt>Printer</dt>
+						<dd>{j.printerName ?? "Not assigned yet"}</dd>
+					</div>
+					<div>
+						<dt>File</dt>
+						<dd className="ellipsis">{j.filename}</dd>
+					</div>
+				</dl>
+				{j.note && <p className="note">“{j.note}”</p>}
+				{j.ai && j.ai.warnings.length > 0 && (
+					<div className="ai-box tone-warn">
+						<div className="ai-head">Pre-print check</div>
+						<ul>
+							{j.ai.warnings.map((w) => (
+								<li key={w}>{w}</li>
+							))}
+						</ul>
+					</div>
+				)}
+			</div>
+			<section>
+				<h2 className="section-title">History</h2>
+				<ol className="timeline">
+					{data.events.map((e) => (
+						<li key={e.id}>
+							<span className="muted small">{fmtDateTime(e.createdAt)}</span>
+							<span>{e.message}</span>
+						</li>
+					))}
+					{!data.events.length && <li className="muted">{STATUS_LABEL[j.status]}</li>}
+				</ol>
+			</section>
+		</div>
+	);
+}

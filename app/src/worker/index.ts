@@ -1,0 +1,129 @@
+import { Hono } from "hono";
+import {
+	DEMO_USERS,
+	consumeLoginToken,
+	createLoginToken,
+	emailAllowed,
+	endSession,
+	findOrCreateUser,
+	isDemo,
+	loadUser,
+	startSession,
+	toUser,
+	type AppEnv,
+} from "./auth.ts";
+import { ensureSchema } from "./db.ts";
+import { seedDemoIfEmpty } from "./demo.ts";
+import { emailConfigured, sendEmail, telegramConfigured } from "./notify.ts";
+import { admin } from "./routes/admin.ts";
+import { bridge } from "./routes/bridge.ts";
+import { jobs } from "./routes/jobs.ts";
+import { tg } from "./routes/telegram.ts";
+import { tick } from "./scheduler.ts";
+
+const app = new Hono<AppEnv>().basePath("/api");
+
+app.onError((err, c) => {
+	console.error(err);
+	return c.json({ error: "Something went wrong on the server." }, 500);
+});
+
+app.use(async (c, next) => {
+	await ensureSchema(c.env.DB);
+	if (isDemo(c.env)) await seedDemoIfEmpty(c.env);
+	const appUrl = new URL(c.req.url).origin;
+	c.set("appUrl", appUrl);
+	// Remember the public URL so cron-triggered notifications can link back.
+	c.executionCtx.waitUntil(
+		c.env.DB.prepare(`INSERT INTO meta (key, value) VALUES ('app_url', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+			.bind(appUrl)
+			.run(),
+	);
+	await next();
+});
+
+app.route("/bridge", bridge);
+app.route("/telegram", tg);
+
+app.use(loadUser);
+
+app.get("/config", (c) =>
+	c.json({
+		demo: isDemo(c.env),
+		email: emailConfigured(c.env),
+		telegram: telegramConfigured(c.env) && !!c.env.TELEGRAM_BOT_USERNAME,
+		ai: !!(c.env.ILMU_API_KEY && c.env.ILMU_API_BASE && c.env.ILMU_MODEL),
+	}),
+);
+
+app.get("/me", (c) => {
+	const u = c.get("user");
+	return c.json({ user: u ? toUser(u) : null });
+});
+
+app.post("/auth/request", async (c) => {
+	const { email } = await c.req.json<{ email: string }>().catch(() => ({ email: "" }));
+	const clean = (email || "").trim().toLowerCase();
+	if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean)) return c.json({ error: "Enter a valid email address." }, 400);
+	if (!emailAllowed(c.env, clean))
+		return c.json({ error: `Use your ${c.env.ALLOWED_EMAIL_DOMAIN} email address.` }, 400);
+	const token = await createLoginToken(c.env, clean);
+	const link = `${c.get("appUrl")}/api/auth/verify?token=${encodeURIComponent(token)}`;
+	const sent = await sendEmail(c.env, {
+		to: clean,
+		subject: "Your sign-in link",
+		heading: "Sign in to makerspace printing",
+		lines: ["Tap the button to sign in. The link works once and expires in 20 minutes."],
+		button: { label: "Sign in", url: link },
+	});
+	// Without email set up, the demo deployment shows the link directly so it can still be tried.
+	if (!sent && isDemo(c.env)) return c.json({ ok: true, devLink: link });
+	if (!sent) return c.json({ error: "Couldn't send the email. Ask the lab technician to check the email setup." }, 503);
+	return c.json({ ok: true });
+});
+
+app.get("/auth/verify", async (c) => {
+	const email = await consumeLoginToken(c.env, c.req.query("token") || "");
+	if (!email) return c.redirect("/login?error=expired");
+	const user = await findOrCreateUser(c.env, email);
+	await startSession(c, user.id);
+	return c.redirect("/");
+});
+
+app.post("/auth/demo", async (c) => {
+	if (!isDemo(c.env)) return c.json({ error: "Demo logins are off." }, 403);
+	const { as } = await c.req.json<{ as: keyof typeof DEMO_USERS }>();
+	const d = DEMO_USERS[as];
+	if (!d) return c.json({ error: "Unknown demo user." }, 400);
+	const user = await findOrCreateUser(c.env, d.email, d.name);
+	await startSession(c, user.id);
+	return c.json({ user: toUser(user) });
+});
+
+app.post("/auth/logout", async (c) => {
+	await endSession(c);
+	return c.json({ ok: true });
+});
+
+app.patch("/me", async (c) => {
+	const u = c.get("user");
+	if (!u) return c.json({ error: "Please sign in." }, 401);
+	const { name } = await c.req.json<{ name: string }>();
+	if (!name?.trim()) return c.json({ error: "Name can't be empty." }, 400);
+	await c.env.DB.prepare(`UPDATE users SET name = ? WHERE id = ?`).bind(name.trim().slice(0, 60), u.id).run();
+	return c.json({ ok: true });
+});
+
+app.route("/jobs", jobs);
+app.route("/", admin);
+
+app.all("*", (c) => c.json({ error: "Not found." }, 404));
+
+export default {
+	fetch: app.fetch,
+	async scheduled(_event, env, ctx) {
+		await ensureSchema(env.DB);
+		const row = await env.DB.prepare(`SELECT value FROM meta WHERE key = 'app_url'`).first<{ value: string }>();
+		await tick({ env, appUrl: row?.value ?? "", bg: (p) => ctx.waitUntil(p) });
+	},
+} satisfies ExportedHandler<Env>;

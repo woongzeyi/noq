@@ -1,0 +1,274 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import type { JobStatus, JobSummary, PrinterMode, PrinterStatus } from "../shared/types.ts";
+
+// ---------------------------------------------------------------- api
+
+export class ApiError extends Error {
+	constructor(
+		message: string,
+		public status: number,
+	) {
+		super(message);
+	}
+}
+
+export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+	const { json, ...rest } = init;
+	const res = await fetch(`/api${path}`, {
+		...rest,
+		headers: json !== undefined ? { "content-type": "application/json", ...rest.headers } : rest.headers,
+		body: json !== undefined ? JSON.stringify(json) : rest.body,
+		credentials: "same-origin",
+	});
+	const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+	if (!res.ok) throw new ApiError(data.error || `Request failed (${res.status})`, res.status);
+	return data;
+}
+
+export const post = <T = unknown,>(path: string, json: unknown = {}) => api<T>(path, { method: "POST", json });
+
+/** Fetches on mount and every `intervalMs` (for live status). */
+export function usePoll<T>(path: string | null, intervalMs = 4000): { data: T | null; error: string | null; reload: () => void } {
+	const [data, setData] = useState<T | null>(null);
+	const [error, setError] = useState<string | null>(null);
+	const pathRef = useRef(path);
+	pathRef.current = path;
+	const load = useCallback(() => {
+		const p = pathRef.current;
+		if (!p) return;
+		api<T>(p)
+			.then((d) => {
+				if (pathRef.current === p) {
+					setData(d);
+					setError(null);
+				}
+			})
+			.catch((e: Error) => setError(e.message));
+	}, []);
+	useEffect(() => {
+		setData(null);
+		load();
+		if (!intervalMs) return;
+		const t = setInterval(() => document.visibilityState === "visible" && load(), intervalMs);
+		return () => clearInterval(t);
+	}, [path, intervalMs, load]);
+	return { data, error, reload: load };
+}
+
+// ---------------------------------------------------------------- router
+
+const listeners = new Set<() => void>();
+window.addEventListener("popstate", () => listeners.forEach((l) => l()));
+
+export function navigate(to: string, replace = false) {
+	if (replace) history.replaceState(null, "", to);
+	else history.pushState(null, "", to);
+	listeners.forEach((l) => l());
+	window.scrollTo(0, 0);
+}
+
+export function usePath(): string {
+	return useSyncExternalStore(
+		(cb) => {
+			listeners.add(cb);
+			return () => listeners.delete(cb);
+		},
+		() => location.pathname,
+	);
+}
+
+export function Link({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
+	return (
+		<a
+			href={to}
+			className={className}
+			onClick={(e) => {
+				if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+				e.preventDefault();
+				navigate(to);
+			}}
+		>
+			{children}
+		</a>
+	);
+}
+
+// ---------------------------------------------------------------- formatting
+
+export function fmtDuration(seconds: number): string {
+	const h = Math.floor(seconds / 3600);
+	const m = Math.round((seconds % 3600) / 60);
+	if (h === 0) return `${m} min`;
+	return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+export function fmtGrams(g: number): string {
+	return g >= 100 ? `${Math.round(g)} g` : `${g.toFixed(1)} g`;
+}
+
+export function fmtAgo(ts: number): string {
+	const s = Math.round((Date.now() - ts) / 1000);
+	if (s < 60) return "just now";
+	if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+	if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+	return new Date(ts).toLocaleDateString("en-MY", { day: "numeric", month: "short" });
+}
+
+export function fmtTime(ts: number): string {
+	return new Date(ts).toLocaleTimeString("en-MY", { hour: "numeric", minute: "2-digit" });
+}
+
+export function fmtDateTime(ts: number): string {
+	return new Date(ts).toLocaleString("en-MY", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+}
+
+export const STATUS_LABEL: Record<JobStatus, string> = {
+	draft: "Draft",
+	pending_approval: "Waiting for approval",
+	rejected: "Not approved",
+	queued: "In queue",
+	assigned: "Starting soon",
+	slot_offered: "Your turn to print",
+	printing: "Printing",
+	done: "Ready to collect",
+	collected: "Collected",
+	failed: "Failed",
+	cancelled: "Cancelled",
+};
+
+const STATUS_TONE: Record<JobStatus, string> = {
+	draft: "neutral",
+	pending_approval: "warn",
+	rejected: "bad",
+	queued: "info",
+	assigned: "info",
+	slot_offered: "accent",
+	printing: "accent",
+	done: "good",
+	collected: "neutral",
+	failed: "bad",
+	cancelled: "neutral",
+};
+
+export function StatusBadge({ status }: { status: JobStatus }) {
+	return <span className={`badge tone-${STATUS_TONE[status]}`}>{STATUS_LABEL[status]}</span>;
+}
+
+export const PRINTER_STATUS_LABEL: Record<PrinterStatus, string> = {
+	idle: "Free",
+	reserved: "Starting",
+	printing: "Printing",
+	awaiting_clear: "Waiting for collection",
+	offline: "Offline",
+};
+
+export const MODE_LABEL: Record<PrinterMode, string> = {
+	auto: "Automatic",
+	tech_manual: "Technician prints",
+	student_self: "Students print",
+	simulated: "Simulated",
+};
+
+export function ColourDot({ hex, title }: { hex: string; title?: string }) {
+	return <span className="dot" style={{ background: hex }} title={title} />;
+}
+
+/** Plate preview image (private; served through the API with the session cookie). */
+export function Preview({ job, size = "md" }: { job: Pick<JobSummary, "id" | "hasPreview" | "title">; size?: "sm" | "md" | "lg" }) {
+	const [failed, setFailed] = useState(false);
+	if (!job.hasPreview || failed)
+		return (
+			<div className={`preview preview-${size} preview-empty`} aria-label="No preview available">
+				<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
+					<path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3Zm0 2.2 6.6 3.3L12 11.8 5.4 8.5 12 5.2Z" fill="currentColor" />
+				</svg>
+			</div>
+		);
+	return (
+		<img
+			className={`preview preview-${size}`}
+			src={`/api/jobs/${job.id}/preview`}
+			alt={`Plate preview of ${job.title}`}
+			loading="lazy"
+			onError={() => setFailed(true)}
+		/>
+	);
+}
+
+export function ProgressBar({ value, label }: { value: number; label?: string }) {
+	const pct = Math.round(value * 100);
+	return (
+		<div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+			<div className="progress-fill" style={{ width: `${pct}%` }} />
+		</div>
+	);
+}
+
+/** Button that runs an async action, shows a busy state, and reports errors. */
+export function ActionButton({
+	onClick,
+	children,
+	kind = "secondary",
+	confirm: confirmText,
+	disabled,
+}: {
+	onClick: () => Promise<unknown>;
+	children: ReactNode;
+	kind?: "primary" | "secondary" | "danger" | "ghost";
+	confirm?: string;
+	disabled?: boolean;
+}) {
+	const [busy, setBusy] = useState(false);
+	return (
+		<button
+			className={`btn btn-${kind}`}
+			disabled={busy || disabled}
+			onClick={async () => {
+				if (confirmText && !window.confirm(confirmText)) return;
+				setBusy(true);
+				try {
+					await onClick();
+				} catch (e) {
+					toast(e instanceof Error ? e.message : "Something went wrong", "bad");
+				} finally {
+					setBusy(false);
+				}
+			}}
+		>
+			{children}
+		</button>
+	);
+}
+
+// ---------------------------------------------------------------- toasts
+
+type Toast = { id: number; text: string; tone: "good" | "bad" | "info" };
+let toasts: Toast[] = [];
+const toastListeners = new Set<() => void>();
+export function toast(text: string, tone: Toast["tone"] = "good") {
+	const id = Date.now() + Math.random();
+	toasts = [...toasts, { id, text, tone }];
+	toastListeners.forEach((l) => l());
+	setTimeout(() => {
+		toasts = toasts.filter((t) => t.id !== id);
+		toastListeners.forEach((l) => l());
+	}, 4500);
+}
+export function Toasts() {
+	const list = useSyncExternalStore(
+		(cb) => {
+			toastListeners.add(cb);
+			return () => toastListeners.delete(cb);
+		},
+		() => toasts,
+	);
+	return (
+		<div className="toasts" role="status" aria-live="polite">
+			{list.map((t) => (
+				<div key={t.id} className={`toast tone-${t.tone}`}>
+					{t.text}
+				</div>
+			))}
+		</div>
+	);
+}
