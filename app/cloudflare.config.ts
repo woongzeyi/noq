@@ -15,7 +15,7 @@ export default defineConfig({
 			triggers.scheduled({ schedule: "* * * * *" }),
 		],
 		env: {
-			DB: bindings.d1({ name: "jom-bina-db" }),
+			DB: bindings.d1({ name: "jom-bina-db", id: "0aea9a00-69f3-40ef-ac08-451e69259492" }),
 			FILES: bindings.r2({ name: "jom-bina-files" }),
 			EMAIL: bindings.sendEmail(),
 
