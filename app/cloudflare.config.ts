@@ -76,12 +76,9 @@ export default defineConfig(({ isPreview, mode }) => {
 			ILMU_API_BASE: bindings.text(""),
 			ILMU_MODEL: bindings.text(""),
 			// Telegram bot username (without @), used to build the link-your-account deep link.
-			// Live has gweetah_bot, staging its own gweetah_staging_bot (token set by scripts/deploy-branch.mjs).
+			// Live has @gweetah_bot, staging @TestingGweetahBot (its token is set on the staging site in Cloudflare).
 			// Branch sites have none: a bot's webhook can only point at one site.
-			// Staging's turns on once its token build variable exists, so it never pairs with the wrong token.
-			TELEGRAM_BOT_USERNAME: bindings.text(
-				live ? "gweetah_bot" : site === "staging" && process.env.STAGING_TELEGRAM_BOT_TOKEN ? "gweetah_staging_bot" : "",
-			),
+			TELEGRAM_BOT_USERNAME: bindings.text(live ? "gweetah_bot" : site === "staging" ? "TestingGweetahBot" : ""),
 
 			// Optional secrets (set with `cf workers secrets update`, see the README):
 			// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, ILMU_API_KEY. Typed in src/worker/secrets.d.ts.
