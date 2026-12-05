@@ -1,7 +1,7 @@
 // Jobs: upload + parse, submit, approve/reject, manual print actions, collection, re-queue.
 
 import { Hono, type Context } from "hono";
-import { requireTech, requireUser, type AppEnv } from "../auth.ts";
+import { requireName, requireTech, requireUser, type AppEnv } from "../auth.ts";
 import { prePrintCheck } from "../ai.ts";
 import {
 	JOB_SELECT,
@@ -24,6 +24,8 @@ const MAX_UPLOAD = 60 * 1024 * 1024;
 
 export const jobs = new Hono<AppEnv>();
 jobs.use(requireUser);
+// Everything below creates or changes jobs, which carry the user's name to technicians.
+jobs.use(requireName);
 
 /** Upload a sliced .3mf: parse it, store it, run the pre-print check. Creates a draft job. */
 jobs.post("/upload", async (c) => {
@@ -198,9 +200,9 @@ export async function approveJob(c: { env: Env }, ctx: ReturnType<typeof ctxOf>,
 export async function rejectJob(c: { env: Env }, ctx: ReturnType<typeof ctxOf>, jobId: string, techName: string, reason: string) {
 	const t = now();
 	const res = await c.env.DB.prepare(
-		`UPDATE jobs SET status = 'rejected', reject_reason = ?, updated_at = ? WHERE id = ? AND status = 'pending_approval'`,
+		`UPDATE jobs SET status = 'rejected', reject_reason = ?, rejected_by = ?, updated_at = ? WHERE id = ? AND status = 'pending_approval'`,
 	)
-		.bind(reason || null, t, jobId)
+		.bind(reason || null, techName, t, jobId)
 		.run();
 	if (!res.meta.changes) return false;
 	await eventStmt(c.env.DB, "rejected", `Rejected by ${techName}${reason ? `: ${reason}` : "."}`, { jobId }).run();

@@ -16,7 +16,7 @@ export const DEMO_USERS = {
 } as const;
 
 export function toUser(u: UserRow): User {
-	return { id: u.id, email: u.email, name: u.name, role: u.role, telegramLinked: !!u.telegram_chat_id };
+	return { id: u.id, email: u.email, name: u.name, role: u.role, telegramLinked: !!u.telegram_chat_id, nameSet: !!u.name_set };
 }
 
 export function isDemo(env: Env): boolean {
@@ -55,7 +55,9 @@ export async function findOrCreateUser(env: Env, email: string, name?: string): 
 		telegram_chat_id: null,
 		created_at: now(),
 	};
-	await env.DB.prepare(`INSERT INTO users (id, email, name, role, created_at) VALUES (?, ?, ?, ?, ?)`)
+	await env.DB.prepare(
+		`INSERT INTO users (id, email, name, role, created_at, name_set) VALUES (?, ?, ?, ?, ?, 0)`,
+	)
 		.bind(user.id, user.email, user.name, user.role, user.created_at)
 		.run();
 	return user;
@@ -120,5 +122,11 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
 
 export const requireTech: MiddlewareHandler<AppEnv> = async (c, next) => {
 	if (c.get("user")?.role !== "technician") return c.json({ error: "Lab technicians only." }, 403);
+	await next();
+};
+
+/** Blocks actions until the user has confirmed their name (first sign-in). */
+export const requireName: MiddlewareHandler<AppEnv> = async (c, next) => {
+	if (!c.get("user")?.name_set) return c.json({ error: "Please confirm your name first." }, 403);
 	await next();
 };

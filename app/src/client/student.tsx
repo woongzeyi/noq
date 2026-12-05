@@ -163,7 +163,11 @@ function StatusLine({ job: j }: { job: JobSummary }) {
 		case "failed":
 			return <p className="status-line">It stopped at {Math.round(j.progress * 100)}%{j.failureReason ? `: ${j.failureReason}` : "."}</p>;
 		case "rejected":
-			return <p className="status-line">{j.rejectReason ? `Reason: ${j.rejectReason}` : "No reason given."}</p>;
+			return (
+				<p className="status-line">
+					Not approved{j.rejectedBy ? ` by ${j.rejectedBy}` : ""}. {j.rejectReason ? `Reason: ${j.rejectReason}` : "No reason given."}
+				</p>
+			);
 		default:
 			return null;
 	}

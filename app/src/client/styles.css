@@ -180,6 +180,42 @@ nav a.active {
 	align-items: center;
 	gap: 8px;
 }
+.who-name {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	background: none;
+	border: none;
+	padding: 2px 4px;
+	border-radius: 8px;
+	cursor: pointer;
+	font: inherit;
+	color: inherit;
+}
+.who-name:hover {
+	background: var(--surface-2);
+}
+.avatar {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 26px;
+	border-radius: 50%;
+	background: var(--accent);
+	color: var(--accent-text);
+	font-size: 11px;
+	font-weight: 650;
+	flex: none;
+}
+.name-editor {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.name-editor input {
+	width: 12em;
+}
 
 /* ---------------------------------------------------------------- layout */
 main {
