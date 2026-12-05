@@ -43,9 +43,8 @@ app.use(async (c, next) => {
 });
 
 app.route("/bridge", bridge);
-app.route("/telegram", tg);
-
 app.use(loadUser);
+app.route("/telegram", tg);
 
 app.get("/config", (c) =>
 	c.json({
