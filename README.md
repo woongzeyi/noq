@@ -20,7 +20,7 @@ npm install
 npm run dev          # http://localhost:8787
 ```
 
-Local dev runs in demo mode: sign in with the **Student** or **Lab technician** buttons. There are three simulated printers, sample spools and sample `.3mf` files ("Try a sample" on the New print page). The database is created automatically on the first request. No migration step.
+Local dev runs in demo mode: open the **Demo** button in the bottom-right corner and sign in as a sample student or lab technician. There are three simulated printers, sample spools and sample `.3mf` files ("Try a sample" on the New print page). The database is created automatically on the first request. No migration step.
 
 It warns about missing secrets (Telegram, ILMU). That's fine; those features switch off when their secrets are missing. To try them locally, copy `app/.dev.vars.example` to `app/.dev.vars` and fill it in.
 
@@ -76,7 +76,7 @@ Plain settings are in `app/cloudflare.config.ts` under `env`:
 
 | Setting | What it does |
 | --- | --- |
-| `DEMO_MODE` | `"true"` turns on demo logins, sample files, the seeded simulated printers and the demo reset button. Set `"false"` for the real makerspace deployment. |
+| `DEMO_MODE` | Demo logins (the **Demo** button, bottom right), sample files, the seeded simulated printers and the demo reset button. Set automatically: on for local dev, staging and branch sites, off on the live site. Before live goes demo-off, set `EMAIL_FROM` and `TECHNICIAN_EMAILS`, or nobody can sign in there. |
 | `EMAIL_FROM` | Sender address on a domain onboarded to Cloudflare Email Service. Empty means emails are only logged (and in demo mode the sign-in link is shown on screen). |
 | `TECHNICIAN_EMAILS` | Comma-separated emails that become lab technicians when they sign in. |
 | `ALLOWED_EMAIL_DOMAIN` | Only allow sign-ins from this domain (technician emails are always allowed). |
@@ -102,7 +102,7 @@ Each `read -rs V` waits for you to paste the value without showing it, so it doe
 
 ### Going live at the makerspace
 
-1. Set `DEMO_MODE` to `"false"`, fill in `TECHNICIAN_EMAILS` (and `ALLOWED_EMAIL_DOMAIN`), and deploy.
+1. Set up `EMAIL_FROM`, fill in `TECHNICIAN_EMAILS` (and `ALLOWED_EMAIL_DOMAIN`), and deploy. Demo mode is already off on the live site, so sign-in emails must work.
 2. Sign in as the technician. Add the real printers and spools, and load each spool onto its printer.
 3. Pick each printer's mode under **Printers → Settings**:
    - **Automatic**: needs the bridge (below) and campus approval to connect the printers.
