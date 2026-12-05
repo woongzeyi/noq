@@ -9,10 +9,10 @@ Tick items off here as they're done.
 
 - [ ] **Jing Wen:** ask campus whether a makerspace A1 can go into LAN-only mode with Developer mode on. This decides between automatic printing and a manual mode for Monday.
 - [ ] **Jing Wen:** book the Monday session with Mr Khilal / Fadhlur (interview, using the app, feedback). Proof of real use carries a large share of the score.
-- [ ] **Ze Yi:** add Rainbow, Jing Wen and Joelton as collaborators on this repo.
+- [x] **Ze Yi:** add Rainbow, Jing Wen and Joelton as collaborators on this repo.
 - [ ] **Ze Yi:** send the team the live link.
 - [ ] **Anyone with Bambu Studio:** slice anything for the A1, use *File → Export → Export plate sliced file*, and send the `.gcode.3mf` to Ze Yi. The file parser and plate preview haven't been checked against a real file yet.
-- [ ] **Ze Yi:** create the Telegram bot with @BotFather. Set the token as a secret ([README → Configuration](README.md#configuration)) and put the bot username in `app/cloudflare.config.ts`.
+- [x] **Ze Yi:** create the Telegram bot with @BotFather. Set the token as a secret ([README → Configuration](README.md#configuration)) and put the bot username in `app/cloudflare.config.ts`.
 
 ## Optional, whenever
 

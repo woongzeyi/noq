@@ -33,7 +33,7 @@ export default defineConfig({
 			ILMU_API_BASE: bindings.text(""),
 			ILMU_MODEL: bindings.text(""),
 			// Telegram bot username (without @), used to build the link-your-account deep link.
-			TELEGRAM_BOT_USERNAME: bindings.text(""),
+			TELEGRAM_BOT_USERNAME: bindings.text("gweetah_bot"),
 
 			// Optional secrets (set with `cf workers secrets update`, see the README):
 			// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, ILMU_API_KEY. Typed in src/worker/secrets.d.ts.
