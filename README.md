@@ -47,10 +47,10 @@ Live: **https://jom-bina.gweetah.workers.dev** (team Cloudflare account "Jom-bin
 - **Staging:** the `staging` branch, at **https://staging-jom-bina.gweetah.workers.dev**. Merge into `staging` to try changes together before they go to `main`.
 - **Branch sites:** everything works as it does on staging: demo logins, sample files, uploads and the simulated printers.
 - **Separate data:** the live site, staging and each branch have their own database. A branch's database, `jom-bina-<branch>-db`, is created on its first deploy. Staging and branch sites share the bucket `jom-bina-staging-files`; files are stored under unique keys, so they don't collide. Nothing outside `main` touches live data.
-- **No Telegram:** only the live site has the bot.
+- **Telegram:** live uses `@gweetah_bot` and staging uses its own `@gweetah_staging_bot`; branch sites have none. A bot's webhook can only point at one site. Staging's token and webhook secret are secret build variables (`STAGING_TELEGRAM_BOT_TOKEN`, `STAGING_TELEGRAM_WEBHOOK_SECRET`) on the `staging` branch's build settings. `scripts/deploy-branch.mjs` uploads them on each staging deploy. After changing them, push to `staging`, then open staging's **Settings → Telegram → Connect bot**.
 - **No cron:** only the live site has the once-a-minute Cron Trigger. Elsewhere, requests run the scheduler at most once a minute (`SITE` is `staging` or `branch`), so simulated printers only move while someone is using the site.
 - **Older branches:** a branch builds with its own copy of `app/cloudflare.config.ts`. A branch made before 6 Dec gives its site the live database. Merge `main` into it first.
-- **Clean-up:** deleting a branch removes its site but not its database. Delete that by hand: `npx cf d1 list`, then `npx cf d1 delete <id> --force`.
+- **Clean-up:** deleting a branch removes its site at once. Its database is deleted the next time any branch site deploys: `scripts/deploy-branch.mjs` removes databases whose branch is gone, and it never touches `jom-bina-db` or `jom-bina-staging-db`.
 
 To deploy by hand instead, use the `cf` CLI (already a dev dependency). The project has no Wrangler config, so don't add one. You need to be a member of the team Cloudflare account. `cloudflare.config.ts` pins its account ID, so a deploy from a login without access to it fails instead of going to another account.
 
