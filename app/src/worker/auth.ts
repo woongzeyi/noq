@@ -23,10 +23,36 @@ export function isDemo(env: Env): boolean {
 	return env.DEMO_MODE === "true";
 }
 
+/**
+ * Real sign-ins must be exactly @student.monash.edu (students) or @monash.edu.
+ * No other subdomains are accepted. Demo addresses (@demo.local) only work through
+ * the demo login buttons, which is enforced in the /auth/demo route.
+ */
+export const STUDENT_DOMAIN = "student.monash.edu";
+export const STAFF_DOMAIN = "monash.edu";
+
+export function monashEmailDomain(email: string): "student" | "staff" | null {
+	const i = email.lastIndexOf("@");
+	if (i < 0) return null;
+	const domain = email.slice(i + 1).toLowerCase();
+	if (domain === STUDENT_DOMAIN) return "student";
+	if (domain === STAFF_DOMAIN) return "staff";
+	return null;
+}
+
 export function emailAllowed(env: Env, email: string): boolean {
-	const domain = env.ALLOWED_EMAIL_DOMAIN?.trim().toLowerCase();
-	if (!domain) return true;
-	return email.endsWith(`@${domain}`) || technicianEmails(env).includes(email);
+	if (monashEmailDomain(email)) return true;
+	// Demo mode allows the seeded demo addresses (used by the demo buttons).
+	if (isDemo(env)) return Object.values(DEMO_USERS).some((d) => d.email === email);
+	// Allowlisted technician emails keep working for deployments configured that way.
+	return technicianEmails(env).includes(email);
+}
+
+/** @student.monash.edu is always a student: the technician role only comes from @monash.edu allowlist entries. */
+export function roleForEmail(env: Env, email: string): "student" | "technician" {
+	if (monashEmailDomain(email) === "student") return "student";
+	if (isDemo(env) && email === DEMO_USERS.technician.email) return "technician";
+	return technicianEmails(env).includes(email) ? "technician" : "student";
 }
 
 function technicianEmails(env: Env): string[] {
@@ -39,11 +65,13 @@ function technicianEmails(env: Env): string[] {
 export async function findOrCreateUser(env: Env, email: string, name?: string): Promise<UserRow> {
 	email = email.trim().toLowerCase();
 	const existing = await env.DB.prepare(`SELECT * FROM users WHERE email = ?`).bind(email).first<UserRow>();
-	const shouldBeTech = technicianEmails(env).includes(email) || email === DEMO_USERS.technician.email;
+	const role = roleForEmail(env, email);
 	if (existing) {
-		if (shouldBeTech && existing.role !== "technician") {
-			await env.DB.prepare(`UPDATE users SET role = 'technician' WHERE id = ?`).bind(existing.id).run();
-			existing.role = "technician";
+		// Keep the row's role in step with the rules above (e.g. an old technician row
+		// with a student email is demoted back to student).
+		if (existing.role !== role) {
+			await env.DB.prepare(`UPDATE users SET role = ? WHERE id = ?`).bind(role, existing.id).run();
+			existing.role = role;
 		}
 		return existing;
 	}
@@ -51,7 +79,7 @@ export async function findOrCreateUser(env: Env, email: string, name?: string): 
 		id: newId("usr_"),
 		email,
 		name: name || email.split("@")[0]!.replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
-		role: shouldBeTech ? "technician" : "student",
+		role,
 		telegram_chat_id: null,
 		created_at: now(),
 	};
