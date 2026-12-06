@@ -43,21 +43,36 @@ export async function tick(ctx: Ctx): Promise<void> {
 		`UPDATE printers SET mode = pending_mode, pending_mode = NULL
 		 WHERE pending_mode IS NOT NULL AND status IN ('idle','offline','awaiting_clear')`,
 	).run();
-	await advanceSimulated(ctx, settings);
+	await advanceRunning(ctx, settings);
 	await expireSlots(ctx);
 	await assignQueued(ctx, settings);
 }
 
-async function advanceSimulated(ctx: Ctx, settings: Settings): Promise<void> {
+/**
+ * Prints with no printer reporting back go by the clock. Simulated printers run at the demo speed;
+ * Technician prints and Students print run at real time from the slicer's estimate and count as
+ * finished when it's up (whoever started it can still mark it finished or failed before then).
+ */
+async function advanceRunning(ctx: Ctx, settings: Settings): Promise<void> {
 	const { results } = await ctx.env.DB.prepare(
-		`SELECT j.* FROM jobs j JOIN printers p ON p.id = j.printer_id
-		 WHERE j.status = 'printing' AND p.mode = 'simulated'`,
-	).all<JobRow>();
+		`SELECT j.*, p.mode AS mode FROM jobs j JOIN printers p ON p.id = j.printer_id
+		 WHERE j.status = 'printing' AND p.mode IN ('simulated','tech_manual','student_self')`,
+	).all<JobRow & { mode: string }>();
 	const t = now();
 	for (const job of results) {
-		const elapsed = ((t - (job.started_at ?? t)) / 1000) * Math.max(1, settings.simSpeed);
+		const speed = job.mode === "simulated" ? Math.max(1, settings.simSpeed) : 1;
+		const elapsed = ((t - (job.started_at ?? t)) / 1000) * speed;
 		const progress = Math.min(1, elapsed / Math.max(1, job.est_seconds));
 		if (progress >= 1) {
+			if (job.mode !== "simulated")
+				await eventStmt(
+					ctx.env.DB,
+					"info",
+					"The estimated print time is up, so it's counted as finished.",
+					{
+						jobId: job.id,
+					},
+				).run();
 			await finishJob(ctx, job.id, "done", 1);
 		} else if (progress - job.progress > 0.005) {
 			await ctx.env.DB.prepare(`UPDATE jobs SET progress = ? WHERE id = ? AND status = 'printing'`)

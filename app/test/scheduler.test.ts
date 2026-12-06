@@ -167,6 +167,28 @@ describe("technician-prints mode", () => {
 		});
 	});
 
+	it("goes by the slicer's estimate and counts as finished when it's up", async () => {
+		const job = await submitJob(alice, A1_WHITE({ grams: 20 }), { approveWith: tech });
+		await tech.post(`/jobs/${job.id}/started`);
+		const est = job.estSeconds * 1000;
+		await env.DB.prepare(`UPDATE jobs SET started_at = ? WHERE id = ?`)
+			.bind(Date.now() - est / 2, job.id)
+			.run();
+		const half = await getJob(alice, job.id);
+		expect(half.status).toBe("printing");
+		expect(half.progress).toBeGreaterThan(0.4);
+		expect(half.progress).toBeLessThan(0.6);
+		await env.DB.prepare(`UPDATE jobs SET started_at = ? WHERE id = ?`)
+			.bind(Date.now() - est - 1000, job.id)
+			.run();
+		expect(await getJob(alice, job.id)).toMatchObject({ status: "done", gramsUsed: 20 });
+		// Collected the same way as on any other printer.
+		expect((await tech.post(`/jobs/${job.id}/collect`)).status).toBe(200);
+		expect((await getJob(alice, job.id)).status).toBe("held");
+		expect((await alice.post(`/jobs/${job.id}/collect`)).status).toBe(200);
+		expect((await getJob(alice, job.id)).status).toBe("collected");
+	});
+
 	it("can't switch mode while a job is on the printer", async () => {
 		await submitJob(alice, A1_WHITE(), { approveWith: tech });
 		const a1 = await printerByName(tech, "A1 #1");
@@ -190,6 +212,17 @@ describe("students-print mode", () => {
 		expect((await alice.post(`/jobs/${job.id}/done`)).status).toBe(200);
 		expect(await getJob(alice, job.id)).toMatchObject({ status: "done", gramsUsed: 20 });
 		expect((await alice.post(`/jobs/${job.id}/collect`)).status).toBe(200);
+	});
+
+	it("finishes a student's print when the estimate is up, then either side can collect it", async () => {
+		const job = await submitJob(alice, A1_WHITE({ grams: 20 }), { approveWith: tech });
+		await alice.post(`/jobs/${job.id}/started`);
+		await env.DB.prepare(`UPDATE jobs SET started_at = ? WHERE id = ?`)
+			.bind(Date.now() - job.estSeconds * 1000 - 1000, job.id)
+			.run();
+		expect((await getJob(alice, job.id)).status).toBe("done");
+		expect((await tech.post(`/jobs/${job.id}/collect`, { handedOver: true })).status).toBe(200);
+		expect((await getJob(alice, job.id)).status).toBe("collected");
 	});
 
 	it("records the rough progress the student gives when it fails", async () => {

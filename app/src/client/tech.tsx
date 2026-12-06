@@ -95,8 +95,6 @@ export function Approvals() {
 /** What the technician still has to do by hand: start, finish, collect or hand over a print. */
 const NEEDS_YOU: Record<string, (j: JobSummary) => string | null> = {
 	assigned: (j) => (j.printerMode === "tech_manual" ? `Start it on ${j.printerName}` : null),
-	printing: (j) =>
-		j.printerMode === "tech_manual" ? `Printing on ${j.printerName}: mark it when it ends` : null,
 	done: (j) =>
 		`Finished on ${j.printerName ?? "the printer"}: hand it over or take it off the plate`,
 	held: () => "Waiting at the lab: hand it over when the student comes",
