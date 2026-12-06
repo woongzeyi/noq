@@ -68,6 +68,11 @@ export async function ensureSchema(db: D1Database): Promise<void> {
 	schemaReady = true;
 }
 
+/** Test hook: forget the cached "schema applied" flag so the next ensureSchema really checks. */
+export function resetSchemaCacheForTest(): void {
+	schemaReady = false;
+}
+
 // ---------------------------------------------------------------- settings
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -78,7 +83,9 @@ export const DEFAULT_SETTINGS: Settings = {
 	slotWindowMinutes: 30,
 	openingHours: { enabled: false, open: "08:00", close: "18:00" },
 	simSpeed: 60,
-	approvalMode: "every_job",
+	aiCheck: true,
+	techAlerts: { manualStart: true, done: true, failed: true, lowFilament: true },
+	retryNeedsApproval: false,
 };
 
 export async function getSettings(db: D1Database): Promise<Settings> {
@@ -93,6 +100,8 @@ export async function getSettings(db: D1Database): Promise<Settings> {
 			/* ignore bad rows */
 		}
 	}
+	// Older rows may lack alert types added later.
+	s.techAlerts = { ...DEFAULT_SETTINGS.techAlerts, ...(s.techAlerts as object) };
 	return s as unknown as Settings;
 }
 
@@ -187,6 +196,7 @@ export interface PrinterRow {
 	status: string;
 	bed_clear: number;
 	current_job_id: string | null;
+	pending_mode: PrinterMode | null;
 	last_seen_at: number | null;
 	created_at: number;
 }
@@ -243,7 +253,25 @@ export type JobJoinRow = JobRow & {
 	printer_model_name: string | null;
 };
 
-export function jobFromRow(r: JobJoinRow, queuePosition: number | null = null): JobSummary {
+export type Audience = "technician" | "student";
+
+/** The pre-print check as this viewer should see it: students get the version written for them. */
+function aiFor(raw: string | null, createdAt: number, audience: Audience): AiCheck | null {
+	const ai = safeJson<AiCheck | null>(raw, null);
+	if (!ai) return null;
+	const { forStudent, pending, ...tech } = ai;
+	// The background check gives up within about 25 s; a flag older than a minute means it was cut off.
+	const stillPending = pending && now() - createdAt < 60_000 ? { pending: true } : {};
+	return audience === "student" && forStudent
+		? { source: ai.source, ...forStudent, ...stillPending }
+		: { ...tech, ...stillPending };
+}
+
+export function jobFromRow(
+	r: JobJoinRow,
+	queuePosition: number | null,
+	audience: Audience,
+): JobSummary {
 	return {
 		id: r.id,
 		title: r.title,
@@ -259,13 +287,14 @@ export function jobFromRow(r: JobJoinRow, queuePosition: number | null = null): 
 		printerModel: r.printer_model,
 		filaments: safeJson<FilamentUse[]>(r.filaments, []),
 		hasPreview: !!r.preview_key,
-		ai: safeJson<AiCheck | null>(r.ai, null),
+		ai: aiFor(r.ai, r.created_at, audience),
 		note: r.note,
 		printerId: r.printer_id,
 		printerName: r.printer_name,
 		printerMode: r.printer_mode,
 		printerModelName: r.printer_model_name,
 		queuePosition,
+		waitingFor: null,
 		priority: r.priority,
 		wasBoosted: r.previous_priority !== null,
 		progress: r.progress,
