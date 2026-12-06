@@ -1189,7 +1189,7 @@ export function TechSettings({
 					<h2 className="section-title">Queue rules</h2>
 					<div className="form-grid">
 						<label className="field">
-							<span>Prints a student can have waiting</span>
+							<span>Prints a student can have waiting or scheduled to start</span>
 							<input
 								type="number"
 								min={1}
@@ -1199,7 +1199,7 @@ export function TechSettings({
 							/>
 						</label>
 						<label className="field">
-							<span>Prints a student can have on printers at once</span>
+							<span>Prints a student can have running at once</span>
 							<input
 								type="number"
 								min={1}
