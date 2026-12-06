@@ -189,6 +189,27 @@ describe("technician-prints mode", () => {
 		expect((await getJob(alice, job.id)).status).toBe("collected");
 	});
 
+	it("can still be marked failed after the estimate ran out, giving back the unused filament", async () => {
+		const before = (await printerByName(tech, "A1 #1")).spool!.remainingGrams;
+		const job = await submitJob(alice, A1_WHITE({ grams: 20 }), { approveWith: tech });
+		await tech.post(`/jobs/${job.id}/started`);
+		await env.DB.prepare(`UPDATE jobs SET started_at = ? WHERE id = ?`)
+			.bind(Date.now() - job.estSeconds * 1000 - 1000, job.id)
+			.run();
+		expect((await getJob(alice, job.id)).status).toBe("done");
+		expect((await alice.post(`/jobs/${job.id}/failed`, { progress: 0.25 })).status).toBe(403);
+		expect(
+			(await tech.post(`/jobs/${job.id}/failed`, { progress: 0.25, reason: "Warped" })).status,
+		).toBe(200);
+		expect(await getJob(alice, job.id)).toMatchObject({
+			status: "failed",
+			gramsUsed: 5,
+			failureReason: "Warped",
+		});
+		expect((await printerByName(tech, "A1 #1")).spool!.remainingGrams).toBeCloseTo(before - 5, 1);
+		expect((await tech.post(`/jobs/${job.id}/failed`, { progress: 0.5 })).status).toBe(409);
+	});
+
 	it("can't switch mode while a job is on the printer", async () => {
 		await submitJob(alice, A1_WHITE(), { approveWith: tech });
 		const a1 = await printerByName(tech, "A1 #1");
