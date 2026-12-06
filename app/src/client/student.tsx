@@ -179,7 +179,7 @@ function StatusLine({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boo
 			return (
 				<p className="status-line strong">
 					{isOwner
-						? "The lab technician took it off the printer and is keeping it for you. Go to the lab and ask for it."
+						? "The lab technician took it off the printer and is keeping it for you. Go to the lab and ask for it. If you've already found it, tap Collected."
 						: `Off the printer and waiting at the lab. Mark it handed over when ${j.ownerName} picks it up.`}
 				</p>
 			);
@@ -276,6 +276,12 @@ function JobActions({
 				onClick={act("collect", j.status === "done" ? "Collected. Enjoy!" : "Plate cleared.")}
 			>
 				{j.status === "done" ? "Collected" : isOwner ? "I've cleared the plate" : "Plate cleared"}
+			</ActionButton>,
+		);
+	if (isOwner && j.status === "held")
+		buttons.push(
+			<ActionButton key="c" kind="primary" onClick={act("collect", "Collected. Enjoy!")}>
+				Collected
 			</ActionButton>,
 		);
 	if (!isOwner && j.status === "held")

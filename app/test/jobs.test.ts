@@ -144,11 +144,26 @@ describe("printing, collection and filament", () => {
 		expect(held.status).toBe("held");
 		expect(held.collectedAt).toBeNull();
 		expect((await printerByName(tech, job.printerName!)).status).toBe("idle");
-		// The student can't mark it collected themselves, and only a technician can hand it over.
-		expect((await alice.post(`/jobs/${job.id}/collect`)).status).toBe(409);
+		// Only a technician can hand it over; another student can't collect it.
 		expect((await alice.post(`/jobs/${job.id}/handover`)).status).toBe(403);
+		expect((await bob.post(`/jobs/${job.id}/collect`)).status).not.toBe(200);
 		expect((await tech.post(`/jobs/${job.id}/handover`)).status).toBe(200);
 		expect((await getJob(alice, job.id)).status).toBe("collected");
+		expect((await tech.post(`/jobs/${job.id}/handover`)).status).toBe(409);
+	});
+
+	it("lets the student mark a print waiting at the lab as collected, if they found it themselves", async () => {
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await fastForward(job.id);
+		await getJob(alice, job.id);
+		await tech.post(`/jobs/${job.id}/collect`);
+		expect((await getJob(alice, job.id)).status).toBe("held");
+		expect((await alice.post(`/jobs/${job.id}/collect`)).status).toBe(200);
+		expect((await getJob(alice, job.id)).status).toBe("collected");
+		const events = (await alice.get(`/jobs/${job.id}`)).data.events.map(
+			(e: { message: string }) => e.message,
+		);
+		expect(events.at(-1)).toBe("Picked up by the student.");
 		expect((await tech.post(`/jobs/${job.id}/handover`)).status).toBe(409);
 	});
 
