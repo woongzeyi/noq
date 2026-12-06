@@ -23,6 +23,7 @@ import {
 import {
 	clearBed,
 	finishJob,
+	handOver,
 	requestStop,
 	requeue,
 	startPrinting,
@@ -487,8 +488,18 @@ jobs.post("/:id/collect", async (c) => {
 	if (!job) return c.json({ error: "Not found." }, 404);
 	if (!isOwner && !isTech)
 		return c.json({ error: "Only the owner or a lab technician can collect this print." }, 403);
-	const ok = await clearBed(ctxOf(c), job.id, user.id);
+	const { handedOver } = await c.req
+		.json<{ handedOver?: boolean }>()
+		.catch(() => ({ handedOver: false }));
+	const ok = await clearBed(ctxOf(c), job.id, user.id, isTech && !!handedOver);
 	return ok ? c.json({ ok }) : c.json({ error: "Nothing to collect." }, 409);
+});
+
+/** Technician: the student picked up a print that was waiting at the lab. */
+jobs.post("/:id/handover", requireTech, async (c) => {
+	const user = c.get("user")!;
+	const ok = await handOver(ctxOf(c), c.req.param("id"), user.id, user.name);
+	return ok ? c.json({ ok }) : c.json({ error: "This print isn't waiting at the lab." }, 409);
 });
 
 jobs.post("/:id/requeue", async (c) => {

@@ -499,19 +499,41 @@ export async function finishJob(
 }
 
 /** Owner (or technician) has the print: the bed is clear and the printer can take the next job. */
-export async function clearBed(ctx: Ctx, jobId: string, byUserId: string): Promise<boolean> {
+/**
+ * The plate is cleared. When the student does it, a finished print is collected. When anyone else (a
+ * technician) does it, the printer is freed but a finished print is "held" at the lab until it's handed
+ * to the student, who is emailed to come for it.
+ */
+export async function clearBed(
+	ctx: Ctx,
+	jobId: string,
+	byUserId: string,
+	/** The technician gave it straight to the student, so there's nothing to hold. */
+	handedOver = false,
+): Promise<boolean> {
 	const db = ctx.env.DB;
 	const job = await db.prepare(`SELECT * FROM jobs WHERE id = ?`).bind(jobId).first<JobRow>();
 	if (!job || !["done", "failed", "cancelled"].includes(job.status) || job.collected_at)
 		return false;
 	const t = now();
+	const hold = job.status === "done" && byUserId !== job.user_id && !handedOver;
+	const by = await db
+		.prepare(`SELECT name FROM users WHERE id = ?`)
+		.bind(byUserId)
+		.first<{ name: string }>();
 	await db.batch([
-		db
-			.prepare(
-				`UPDATE jobs SET status = CASE WHEN status = 'done' THEN 'collected' ELSE status END,
-				   collected_at = ?, collected_by = ?, updated_at = ? WHERE id = ?`,
-			)
-			.bind(t, byUserId, t, jobId),
+		hold
+			? db
+					.prepare(
+						`UPDATE jobs SET status = 'held', updated_at = ? WHERE id = ? AND status = 'done'`,
+					)
+					.bind(t, jobId)
+			: db
+					.prepare(
+						`UPDATE jobs SET status = CASE WHEN status = 'done' THEN 'collected' ELSE status END,
+						   collected_at = ?, collected_by = ?, updated_at = ? WHERE id = ?`,
+					)
+					.bind(t, byUserId, t, jobId),
 		db
 			.prepare(
 				`UPDATE printers SET status = CASE WHEN status = 'offline' THEN 'offline' ELSE 'idle' END,
@@ -520,15 +542,38 @@ export async function clearBed(ctx: Ctx, jobId: string, byUserId: string): Promi
 			.bind(job.printer_id, jobId),
 		eventStmt(
 			db,
-			"collected",
-			job.status === "done" ? "Collected; plate cleared." : "Plate cleared.",
+			hold ? "held" : "collected",
+			hold
+				? `Taken off the plate by ${by?.name ?? "a technician"}; waiting at the lab to be picked up.`
+				: job.status !== "done"
+					? "Plate cleared."
+					: byUserId === job.user_id
+						? "Collected; plate cleared."
+						: `Handed to the student by ${by?.name ?? "a technician"}; plate cleared.`,
 			{
 				jobId,
 				printerId: job.printer_id,
 			},
 		),
 	]);
+	if (hold) ctx.bg(notifyStudent(ctx.env, jobId, "held", ctx.appUrl));
 	await tick(ctx);
+	return true;
+}
+
+/** A technician hands a held print to its student. */
+export async function handOver(ctx: Ctx, jobId: string, techId: string, techName: string) {
+	const db = ctx.env.DB;
+	const t = now();
+	const res = await db
+		.prepare(
+			`UPDATE jobs SET status = 'collected', collected_at = ?, collected_by = ?, updated_at = ?
+			 WHERE id = ? AND status = 'held'`,
+		)
+		.bind(t, techId, t, jobId)
+		.run();
+	if (!res.meta.changes) return false;
+	await eventStmt(db, "collected", `Handed to the student by ${techName}.`, { jobId }).run();
 	return true;
 }
 

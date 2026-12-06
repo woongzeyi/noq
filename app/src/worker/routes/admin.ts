@@ -20,7 +20,7 @@ import {
 	type Audience,
 } from "../db.ts";
 import { resetDemo } from "../demo.ts";
-import { tick, usageSeconds7d } from "../scheduler.ts";
+import { clearBed, tick, usageSeconds7d } from "../scheduler.ts";
 import { audienceOf, ctxOf } from "./ctx.ts";
 
 const MODES: PrinterMode[] = ["auto", "tech_manual", "student_self", "simulated"];
@@ -189,12 +189,10 @@ admin.post("/printers/:id/clear-bed", async (c) => {
 	if (!p) return c.json({ error: "Not found." }, 404);
 	if (p.status === "printing" || p.status === "reserved")
 		return c.json({ error: "The printer is busy." }, 409);
-	const t = now();
+	// A print on the plate: clear it the same way as from the job (a finished one waits at the lab for its student).
+	if (p.current_job_id && (await clearBed(ctxOf(c), p.current_job_id, c.get("user")!.id)))
+		return c.json({ ok: true });
 	await c.env.DB.batch([
-		c.env.DB.prepare(
-			`UPDATE jobs SET status = CASE WHEN status = 'done' THEN 'collected' ELSE status END,
-			   collected_at = ?, collected_by = ?, updated_at = ? WHERE id = ? AND collected_at IS NULL`,
-		).bind(t, c.get("user")!.id, t, p.current_job_id),
 		c.env.DB.prepare(
 			`UPDATE printers SET bed_clear = 1, current_job_id = NULL, status = CASE WHEN status = 'offline' THEN 'offline' ELSE 'idle' END WHERE id = ?`,
 		).bind(p.id),

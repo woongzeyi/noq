@@ -133,12 +133,30 @@ describe("approval", () => {
 });
 
 describe("printing, collection and filament", () => {
-	it("lets a technician mark someone else's finished print collected, but not another student", async () => {
+	it("holds a print a technician takes off the plate, emails the student, and hands it over later", async () => {
 		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
 		await fastForward(job.id);
 		expect((await getJob(alice, job.id)).status).toBe("done");
 		expect((await bob.post(`/jobs/${job.id}/collect`)).status).not.toBe(200);
+
 		expect((await tech.post(`/jobs/${job.id}/collect`)).status).toBe(200);
+		const held = await getJob(alice, job.id);
+		expect(held.status).toBe("held");
+		expect(held.collectedAt).toBeNull();
+		expect((await printerByName(tech, job.printerName!)).status).toBe("idle");
+		// The student can't mark it collected themselves, and only a technician can hand it over.
+		expect((await alice.post(`/jobs/${job.id}/collect`)).status).toBe(409);
+		expect((await alice.post(`/jobs/${job.id}/handover`)).status).toBe(403);
+		expect((await tech.post(`/jobs/${job.id}/handover`)).status).toBe(200);
+		expect((await getJob(alice, job.id)).status).toBe("collected");
+		expect((await tech.post(`/jobs/${job.id}/handover`)).status).toBe(409);
+	});
+
+	it("collects at once when the technician hands the print straight to the student", async () => {
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await fastForward(job.id);
+		await getJob(alice, job.id);
+		expect((await tech.post(`/jobs/${job.id}/collect`, { handedOver: true })).status).toBe(200);
 		expect((await getJob(alice, job.id)).status).toBe("collected");
 	});
 
@@ -194,6 +212,10 @@ describe("printing, collection and filament", () => {
 		await getJob(alice, job.id);
 		const printer = await printerByName(tech, job.printerName!);
 		expect((await tech.post(`/printers/${printer.id}/clear-bed`)).status).toBe(200);
+		// The printer is free, but the print waits at the lab until it's handed to the student.
+		expect((await getJob(alice, job.id)).status).toBe("held");
+		expect((await printerByName(tech, job.printerName!)).status).toBe("idle");
+		expect((await tech.post(`/jobs/${job.id}/handover`)).status).toBe(200);
 		expect((await getJob(alice, job.id)).status).toBe("collected");
 	});
 

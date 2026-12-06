@@ -59,6 +59,7 @@ export type JobStatus =
 	| "slot_offered" // student_self: student must start it within the slot window
 	| "printing"
 	| "done" // finished; waiting for collection
+	| "held" // a technician took it off the plate; waiting at the lab for the student to pick it up
 	| "collected"
 	| "failed"
 	| "cancelled";
