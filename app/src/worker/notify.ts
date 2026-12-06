@@ -605,9 +605,14 @@ export async function notifyStudent(
 		},
 		collected: {
 			subject: `Collected: ${job.title}`,
-			heading: "Your print was handed to you",
+			heading:
+				job.collected_by === job.user_id
+					? "You collected your print"
+					: "Your print was handed to you",
 			lines: [
-				`The lab technician handed "${job.title}" to you and marked it collected.`,
+				job.collected_by === job.user_id
+					? `You marked "${job.title}" as collected.`
+					: `The lab technician handed "${job.title}" to you and marked it collected.`,
 				"If you didn't get it, tell the lab technician.",
 			],
 		},

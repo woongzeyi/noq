@@ -193,6 +193,46 @@ describe("student and technician notifications", () => {
 		}
 	});
 
+	it("sends a Collected receipt however the print is collected", async () => {
+		const tech = await login("technician");
+		const kim = await loginByEmail("kim@student.monash.edu", outbound);
+		const settle = () => new Promise((r) => setTimeout(r, 80));
+		const collectedMails = () =>
+			outbound
+				.filter((o) => o.url.includes("agentmail"))
+				.map((o) => o.body as any)
+				.filter((m) => /^Collected: /.test(m.subject));
+		const finished = async (title: string) => {
+			const j = await submitJob(kim, A1_WHITE(), { title, approveWith: tech });
+			await fastForward(j.id);
+			await getJob(kim, j.id);
+			return j;
+		};
+		// The student collects it themselves.
+		const a = await finished("Self");
+		outbound.length = 0;
+		await kim.post(`/jobs/${a.id}/collect`);
+		await settle();
+		expect(collectedMails().map((m) => m.text)).toEqual([
+			expect.stringContaining('You marked "Self" as collected.'),
+		]);
+		// A technician hands it straight over.
+		const b = await finished("Direct");
+		outbound.length = 0;
+		await tech.post(`/jobs/${b.id}/collect`, { handedOver: true });
+		await settle();
+		expect(collectedMails().map((m) => m.text)).toEqual([
+			expect.stringContaining('handed "Direct" to you'),
+		]);
+		// Waiting at the lab, then the student picks it up themselves.
+		const c = await finished("Found it");
+		await tech.post(`/jobs/${c.id}/collect`);
+		outbound.length = 0;
+		await kim.post(`/jobs/${c.id}/collect`);
+		await settle();
+		expect(collectedMails()).toHaveLength(1);
+	});
+
 	it("emails the student when a technician removes their print from the queue, with the reason", async () => {
 		const alice = await loginByEmail("alice@student.monash.edu", outbound);
 		const tech = await login("technician");
