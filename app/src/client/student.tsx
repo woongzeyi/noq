@@ -175,6 +175,14 @@ function StatusLine({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boo
 						: `Finished on ${j.printerName}. Waiting for ${j.ownerName} to collect it; the next print can't start until the plate is cleared.`}
 				</p>
 			);
+		case "held":
+			return (
+				<p className="status-line strong">
+					{isOwner
+						? "The lab technician took it off the printer and is keeping it for you. Go to the lab and ask for it."
+						: `Off the printer and waiting at the lab. Mark it handed over when ${j.ownerName} picks it up.`}
+				</p>
+			);
 		case "failed":
 			return (
 				<p className="status-line">
@@ -244,27 +252,36 @@ function JobActions({
 	const onPlate =
 		j.status === "done" ||
 		((j.status === "failed" || j.status === "cancelled") && j.gramsUsed !== null && !j.collectedAt);
-	if (onPlate)
+	if (onPlate && j.status === "done" && !isOwner)
+		buttons.push(
+			<ActionButton
+				key="h"
+				kind="primary"
+				onClick={act("collect", "Marked as handed over.", { handedOver: true })}
+			>
+				Handed to student
+			</ActionButton>,
+			<ActionButton
+				key="c"
+				onClick={act("collect", `Printer freed. ${j.ownerName} gets an email to pick it up.`)}
+			>
+				Took it off the plate
+			</ActionButton>,
+		);
+	else if (onPlate)
 		buttons.push(
 			<ActionButton
 				key="c"
 				kind="primary"
-				onClick={act(
-					"collect",
-					j.status !== "done"
-						? "Plate cleared."
-						: isOwner
-							? "Collected. Enjoy!"
-							: "Marked as collected.",
-				)}
+				onClick={act("collect", j.status === "done" ? "Collected. Enjoy!" : "Plate cleared.")}
 			>
-				{j.status !== "done"
-					? isOwner
-						? "I've cleared the plate"
-						: "Plate cleared"
-					: isOwner
-						? "Collected"
-						: "Mark collected"}
+				{j.status === "done" ? "Collected" : isOwner ? "I've cleared the plate" : "Plate cleared"}
+			</ActionButton>,
+		);
+	if (!isOwner && j.status === "held")
+		buttons.push(
+			<ActionButton key="h" kind="primary" onClick={act("handover", "Marked as handed over.")}>
+				Handed to student
 			</ActionButton>,
 		);
 	if ((j.status === "failed" || (j.status === "cancelled" && j.attempts > 0)) && !onPlate)

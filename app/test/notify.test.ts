@@ -144,6 +144,8 @@ describe("student and technician notifications", () => {
 			"done",
 			"failed",
 			"slot_expired",
+			"removed",
+			"held",
 		] as const) {
 			await notifyStudent(env, job.id, kind, "https://app.test");
 		}
@@ -156,6 +158,8 @@ describe("student and technician notifications", () => {
 			"Ready to collect: Test print",
 			"Print failed: Test print",
 			"Slot missed: Test print",
+			"Removed from the queue: Test print",
+			"Pick up at the lab: Test print",
 		]);
 		for (const m of mails) {
 			expect(m.to).toEqual(["alice@student.monash.edu"]);

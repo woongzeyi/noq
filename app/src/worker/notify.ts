@@ -292,7 +292,8 @@ export type StudentNotice =
 	| "done"
 	| "failed"
 	| "slot_expired"
-	| "removed";
+	| "removed"
+	| "held";
 
 export async function notifyStudent(
 	env: Env,
@@ -351,6 +352,14 @@ export async function notifyStudent(
 			lines: [
 				`"${job.title}" stopped${where}${job.failure_reason ? `: ${job.failure_reason}` : "."}`,
 				"You can put it back in the queue from the app with one tap.",
+			],
+		},
+		held: {
+			subject: `Pick up at the lab: ${job.title}`,
+			heading: "Your print is waiting at the lab",
+			lines: [
+				`"${job.title}" finished${where}, and the lab technician has taken it off the printer to keep it safe.`,
+				"Go to the lab and ask the technician for it. They'll mark it as handed over to you.",
 			],
 		},
 		removed: {

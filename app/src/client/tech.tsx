@@ -645,13 +645,14 @@ function TechJobActions({ printer: p, onChange }: { printer: Printer; onChange: 
 
 export function Queue() {
 	const { data, reload } = usePoll<{ jobs: JobSummary[] }>(
-		"/jobs?scope=all&status=queued,assigned,slot_offered,printing,done",
+		"/jobs?scope=all&status=queued,assigned,slot_offered,printing,done,held",
 	);
 	const jobs = data?.jobs ?? [];
 	const queued = jobs
 		.filter((j) => j.status === "queued")
 		.sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
-	const onPrinters = jobs.filter((j) => j.status !== "queued");
+	const onPrinters = jobs.filter((j) => j.status !== "queued" && j.status !== "held");
+	const held = jobs.filter((j) => j.status === "held");
 	const move = (j: JobSummary, action: string) => async () => {
 		await post(`/jobs/${j.id}/priority`, { action });
 		reload();
@@ -769,6 +770,35 @@ export function Queue() {
 					))}
 				</div>
 			</section>
+			{held.length > 0 && (
+				<section>
+					<h2 className="section-title">Waiting at the lab ({held.length})</h2>
+					<p className="muted small">
+						Taken off the printer. Hand each one over when its student comes for it.
+					</p>
+					<div className="list">
+						{held.map((j) => (
+							<div key={j.id} className="list-row">
+								<Preview job={j} size="sm" />
+								<Link to={`/jobs/${j.id}`} className="grow">
+									<div className="row-title">{j.title}</div>
+									<div className="muted small">{j.ownerName}</div>
+								</Link>
+								<ActionButton
+									kind="primary"
+									onClick={async () => {
+										await post(`/jobs/${j.id}/handover`);
+										toast("Marked as handed over.");
+										reload();
+									}}
+								>
+									Handed to student
+								</ActionButton>
+							</div>
+						))}
+					</div>
+				</section>
+			)}
 		</div>
 	);
 }
