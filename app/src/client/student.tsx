@@ -144,9 +144,11 @@ function StatusLine({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boo
 		case "assigned":
 			return (
 				<p className="status-line">
-					{j.printerMode === "tech_manual"
-						? `The technician will start it on ${j.printerName}.`
-						: `Sending to ${j.printerName}…`}
+					{j.printerMode !== "tech_manual"
+						? `Sending to ${j.printerName}…`
+						: isOwner
+							? `The technician will start it on ${j.printerName}.`
+							: `Download the file, start it on ${j.printerName}, then tap "I've started it".`}
 				</p>
 			);
 		case "slot_offered":
@@ -206,10 +208,12 @@ function StatusLine({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boo
 function JobActions({
 	job: j,
 	isOwner,
+	isTech = false,
 	onChange,
 }: {
 	job: JobSummary;
 	isOwner: boolean;
+	isTech?: boolean;
 	onChange: () => void;
 }) {
 	const act = (path: string, msg: string, body?: unknown) => async () => {
@@ -218,6 +222,50 @@ function JobActions({
 		onChange();
 	};
 	const buttons = [];
+	const manual = j.printerMode === "tech_manual" || j.printerMode === "student_self";
+	// Technician on a manual printer: the same controls as on the printer card.
+	if (isTech && !isOwner) {
+		if (j.status === "assigned" && j.printerMode === "tech_manual")
+			buttons.push(
+				<a key="dl" className="btn btn-secondary" href={`/api/jobs/${j.id}/file`}>
+					Download file
+				</a>,
+				<ActionButton key="s" kind="primary" onClick={act("started", "Marked as printing.")}>
+					I've started it
+				</ActionButton>,
+			);
+		if (j.status === "slot_offered")
+			buttons.push(
+				<ActionButton key="s" onClick={act("started", "Marked as printing.")}>
+					Mark started
+				</ActionButton>,
+			);
+		if (j.status === "printing" && manual)
+			buttons.push(
+				<ActionButton key="d" kind="primary" onClick={act("done", "Marked as finished.")}>
+					Finished
+				</ActionButton>,
+			);
+		if (j.status === "printing")
+			buttons.push(
+				<ActionButton
+					key="f"
+					kind="ghost"
+					onClick={async () => {
+						const reason = window.prompt("Why is it stopping? (e.g. spaghetti, warping)", "");
+						if (reason === null) return;
+						if (!manual) return act("failed", "Stopping the print.", { reason })();
+						// Manual printers don't report progress, so ask: the filament used is worked out from it.
+						const pct = window.prompt("Roughly how far did it get? (0 to 100%)", "50");
+						if (pct === null) return;
+						const progress = Math.max(0, Math.min(100, Number(pct) || 0)) / 100;
+						await act("failed", "Marked as failed.", { reason, progress })();
+					}}
+				>
+					{manual ? "Failed" : "Stop print"}
+				</ActionButton>,
+			);
+	}
 	if (isOwner && j.status === "slot_offered") {
 		buttons.push(
 			<ActionButton key="s" kind="primary" onClick={act("started", "Marked as started.")}>
@@ -568,7 +616,12 @@ export function JobDetail({ id, user }: { id: string; user: User }) {
 				<Preview job={j} size="lg" />
 				<StatusLine job={j} isOwner={isOwner} />
 				{(isOwner || user.role === "technician") && (
-					<JobActions job={j} isOwner={isOwner} onChange={reload} />
+					<JobActions
+						job={j}
+						isOwner={isOwner}
+						isTech={user.role === "technician"}
+						onChange={reload}
+					/>
 				)}
 				<dl className="facts">
 					<div>

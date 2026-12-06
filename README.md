@@ -39,7 +39,7 @@ Email, Telegram and the ILMU check are off locally; each switches on only where 
 Checks to run before pushing:
 
 ```sh
-npm test             # 111 unit and integration tests, about 4 s (see app/test/README.md)
+npm test             # 113 unit and integration tests, about 4 s (see app/test/README.md)
 npm run typecheck    # Worker and React types
 npm run build        # production build
 ```
@@ -134,7 +134,7 @@ BRANCH_DB_NAME=jom-bina-<branch>-db BRANCH_DB_ID=<uuid> npx cf previews deploy -
 2. Sign in as the technician. Add the real printers and spools, and load each spool onto its printer.
 3. Pick how prints start with **How prints start, on every printer** at the top of **Printers** (or per printer under **Printer settings**):
    - **Automatic**: needs the bridge (below) and campus approval to connect the printers. It stays greyed out until a bridge laptop has connected.
-   - **Technician prints**: the technician downloads the file and taps Started / Finished.
+   - **Technician prints**: the technician downloads the file and taps **I've started it**, then **Finished**: on the print's page, on the printer's card, or on the Telegram "Please start this print" message.
    - **Students print**: the student gets a slot and starts the print in the lab.
 
 ## Automatic printing (bridge)

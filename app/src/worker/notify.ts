@@ -267,7 +267,7 @@ export async function notifyTechnicians(
 	headline: string,
 	jobId?: string,
 	extra?: string,
-	buttons?: { text: string; callback_data: string }[][],
+	buttons?: TgButton[][],
 ): Promise<void> {
 	if (!telegramConfigured(env) || !(await getSettings(env.DB)).techAlerts[kind]) return;
 	const job = jobId ? await getJob(env.DB, jobId) : null;
@@ -280,6 +280,20 @@ export async function notifyTechnicians(
 			await sendPhotoMessage(env, t.telegram_chat_id, caption, photo, buttons);
 	}
 }
+
+export type TgButton = { text: string; callback_data?: string; url?: string };
+
+/** Technician prints: start it from Telegram, or open the print to download the file. */
+export const manualStartButtons = (jobId: string, appUrl: string): TgButton[][] => [
+	[{ text: "▶️ I've started it", callback_data: `started:${jobId}` }],
+	[{ text: "Open in web app (download file)", url: `${appUrl}/jobs/${jobId}` }],
+];
+
+/** A manual print that's running: finish it here; a failure needs a reason and how far it got, so that's on the web. */
+export const manualRunningButtons = (jobId: string, appUrl: string): TgButton[][] => [
+	[{ text: "✅ Finished", callback_data: `finished:${jobId}` }],
+	[{ text: "It failed… (open web app)", url: `${appUrl}/jobs/${jobId}` }],
+];
 
 /** Buttons on a "Ready to collect" alert: the same two choices as on the job page. */
 export const collectButtons = (jobId: string) => [

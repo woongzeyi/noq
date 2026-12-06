@@ -17,6 +17,7 @@ import {
 import { colourClose, colourName } from "./colours.ts";
 import {
 	collectButtons,
+	manualStartButtons,
 	notifyApprovalRequest,
 	notifyStudent,
 	notifyTechnicians,
@@ -339,7 +340,8 @@ async function assign(
 				"manualStart",
 				`Please start this print on ${printer.name}`,
 				job.id,
-				`Download the file from the web app.`,
+				`Download the file, start it on ${printer.name}, then tap "I've started it".`,
+				manualStartButtons(job.id, ctx.appUrl),
 			),
 		);
 	return true;
