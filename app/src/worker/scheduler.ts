@@ -36,15 +36,24 @@ export async function tick(ctx: Ctx): Promise<void> {
 	await assignQueued(ctx, settings);
 }
 
+/** Isolated test-only mode: one job at a time on a compatible printer, about 60 seconds each,
+ *  to exercise the collection workflow without touching real timing or the bridge. */
+export const COLLECTION_TEST_SECONDS = 60;
+
 async function advanceSimulated(ctx: Ctx, settings: Settings): Promise<void> {
 	const { results } = await ctx.env.DB.prepare(
-		`SELECT j.* FROM jobs j JOIN printers p ON p.id = j.printer_id
-		 WHERE j.status = 'printing' AND p.mode = 'simulated'`,
-	).all<JobRow>();
+		`SELECT j.*, p.mode AS printer_mode FROM jobs j JOIN printers p ON p.id = j.printer_id
+		 WHERE j.status = 'printing' AND (p.mode = 'simulated' OR p.mode = 'collection_test')`,
+	).all<JobRow & { printer_mode: string }>();
 	const t = now();
 	for (const job of results) {
-		const elapsed = ((t - (job.started_at ?? t)) / 1000) * Math.max(1, settings.simSpeed);
-		const progress = Math.min(1, elapsed / Math.max(1, job.est_seconds));
+		// Test mode ignores est_seconds and simSpeed: every job takes the same minute.
+		const duration =
+			job.printer_mode === "collection_test"
+				? COLLECTION_TEST_SECONDS
+				: Math.max(1, job.est_seconds / Math.max(1, settings.simSpeed));
+		const elapsed = (t - (job.started_at ?? t)) / 1000;
+		const progress = Math.min(1, elapsed / Math.max(1, duration));
 		if (progress >= 1) {
 			await finishJob(ctx, job.id, "done", 1);
 		} else if (progress - job.progress > 0.005) {
@@ -209,6 +218,7 @@ async function assign(
 	let startedAt: number | null = null;
 	switch (printer.mode) {
 		case "simulated":
+		case "collection_test":
 			status = "printing";
 			startedAt = t;
 			break;
@@ -267,6 +277,16 @@ async function assign(
 				`Please start this print on ${printer.name}`,
 				job.id,
 				`Download the file from the web app.`,
+			),
+		);
+	// Collection test mode: tell the technician the job started so the one-minute run can be watched.
+	if (printer.mode === "collection_test")
+		ctx.bg(
+			notifyTechnicians(
+				ctx.env,
+				`Collection test started: ${job.title}`,
+				job.id,
+				`${printer.name} — this job runs for about ${COLLECTION_TEST_SECONDS} seconds, then waits for you to confirm it's collected before the next one starts.`,
 			),
 		);
 	return true;
