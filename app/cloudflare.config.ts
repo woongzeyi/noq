@@ -97,8 +97,14 @@ export default defineConfig(({ isPreview, mode }) => {
 				// Live has @gweetah_bot, staging @TestingGweetahBot (its token is set on the staging site in Cloudflare).
 				// Branch sites have none: a bot's webhook can only point at one site.
 				TELEGRAM_BOT_USERNAME: bindings.text(
-					live ? "gweetah_bot" : site === "rainbow-new-change" ? "RainlekBot" : "",
-				),
+  live
+    ? "gweetah_bot"
+    : site === "staging"
+      ? "TestingGweetahBot"
+      : site === "rainbow-new-change"
+        ? "RainlekBot"
+        : "",
+),
 
 				// Optional secrets (set with `cf workers secrets update`, see the README):
 				// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, ILMU_API_KEY, AGENTMAIL_API_KEY, RESEND_API_KEY. Typed in src/worker/secrets.d.ts.
