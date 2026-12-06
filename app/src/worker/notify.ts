@@ -1,13 +1,17 @@
 // Notifications: Telegram for technicians, email for students.
 // Both include the plate preview (docs/PROJECT.md section 5.9).
 
-import { fmtDuration, getJob, safeJson, technicians, type JobJoinRow } from "./db.ts";
+import type { TechAlert } from "../shared/types.ts";
+import { fmtDuration, getJob, getSettings, safeJson, technicians, type JobJoinRow } from "./db.ts";
 
-const esc = (s: string) =>
+export const esc = (s: string) =>
 	s.replace(
 		/[&<>"']/g,
 		(c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
 	);
+
+/** Staging shares its keys and inboxes with real people, so its emails and bot messages say where they're from. */
+export const isStaging = (env: Env) => env.SITE === "staging";
 
 async function previewBytes(env: Env, job: JobJoinRow): Promise<Uint8Array | null> {
 	if (!job.preview_key) return null;
@@ -43,6 +47,7 @@ function base64(bytes: Uint8Array): string {
 }
 
 export async function sendEmail(env: Env, msg: EmailMessageInput): Promise<boolean> {
+	if (isStaging(env)) msg = { ...msg, subject: `[STAGING] ${msg.subject}` };
 	const html = `<!doctype html><html><body style="margin:0;background:#f4f4f5;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#18181b">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
 <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:12px;padding:24px">
@@ -147,6 +152,11 @@ export async function telegram(
 	return data?.result ?? null;
 }
 
+/** Telegram HTML with a bold [STAGING] line on top when it comes from the staging site. */
+export function tgText(env: Env, html: string): string {
+	return isStaging(env) ? `<b>[STAGING]</b>\n${html}` : html;
+}
+
 /** Sends a photo (or plain text if there's no preview) with optional inline buttons. */
 async function sendPhotoMessage(
 	env: Env,
@@ -156,6 +166,7 @@ async function sendPhotoMessage(
 	buttons?: { text: string; callback_data?: string; url?: string }[][],
 ): Promise<{ message_id: number } | null> {
 	const replyMarkup = buttons ? JSON.stringify({ inline_keyboard: buttons }) : undefined;
+	caption = tgText(env, caption);
 	if (photo) {
 		const form = new FormData();
 		form.set("chat_id", chatId);
@@ -228,7 +239,7 @@ export async function closeApprovalMessages(
 	const job = await getJob(env.DB, jobId);
 	if (!job || !telegramConfigured(env)) return;
 	const sent = safeJson<{ chatId: string; messageId: number }[]>(job.telegram_messages, []);
-	const caption = `${jobCaption(job, "Print request")}\n\n<b>${esc(outcome)}</b>`;
+	const caption = tgText(env, `${jobCaption(job, "Print request")}\n\n<b>${esc(outcome)}</b>`);
 	await Promise.all(
 		sent.map(async (m) => {
 			const r = await telegram(env, "editMessageCaption", {
@@ -249,25 +260,53 @@ export async function closeApprovalMessages(
 	);
 }
 
-/** Any other technician alert (failure, manual print to start, low filament). */
+/** Any other technician alert (failure, manual print to start, low filament), if that kind is switched on. */
 export async function notifyTechnicians(
 	env: Env,
+	kind: TechAlert,
 	headline: string,
 	jobId?: string,
 	extra?: string,
+	buttons?: TgButton[][],
 ): Promise<void> {
-	if (!telegramConfigured(env)) return;
+	if (!telegramConfigured(env) || !(await getSettings(env.DB)).techAlerts[kind]) return;
 	const job = jobId ? await getJob(env.DB, jobId) : null;
 	const photo = job ? await previewBytes(env, job) : null;
 	const caption =
 		(job ? jobCaption(job, headline) : `<b>${esc(headline)}</b>`) +
 		(extra ? `\n\n${esc(extra)}` : "");
 	for (const t of await technicians(env.DB)) {
-		if (t.telegram_chat_id) await sendPhotoMessage(env, t.telegram_chat_id, caption, photo);
+		if (t.telegram_chat_id)
+			await sendPhotoMessage(env, t.telegram_chat_id, caption, photo, buttons);
 	}
 }
 
+export type TgButton = { text: string; callback_data?: string; url?: string };
+
+/** Technician prints: start it from Telegram, or open the print to download the file. */
+export const manualStartButtons = (jobId: string, appUrl: string): TgButton[][] => [
+	[{ text: "▶️ I've started it", callback_data: `started:${jobId}` }],
+	[{ text: "Open in web app (download file)", url: `${appUrl}/jobs/${jobId}` }],
+];
+
+/** A manual print that's running: finish it here; a failure needs a reason and how far it got, so that's on the web. */
+export const manualRunningButtons = (jobId: string, appUrl: string): TgButton[][] => [
+	[{ text: "✅ Finished", callback_data: `finished:${jobId}` }],
+	[{ text: "It failed… (open web app)", url: `${appUrl}/jobs/${jobId}` }],
+];
+
+/** Buttons on a "Ready to collect" alert: the same two choices as on the job page. */
+export const collectButtons = (jobId: string) => [
+	[
+		{ text: "🤝 Handed to student", callback_data: `collect:${jobId}` },
+		{ text: "📥 Took it off the plate", callback_data: `hold:${jobId}` },
+	],
+];
+
 // ---------------------------------------------------------------- student emails
+
+/** The recorded reason when a technician removes a print without giving one. */
+export const TECH_REMOVED = "Removed by the lab technician";
 
 export type StudentNotice =
 	| "approved"
@@ -276,7 +315,9 @@ export type StudentNotice =
 	| "slot_offered"
 	| "done"
 	| "failed"
-	| "slot_expired";
+	| "slot_expired"
+	| "removed"
+	| "held";
 
 export async function notifyStudent(
 	env: Env,
@@ -336,6 +377,25 @@ export async function notifyStudent(
 				`"${job.title}" stopped${where}${job.failure_reason ? `: ${job.failure_reason}` : "."}`,
 				"You can put it back in the queue from the app with one tap.",
 			],
+		},
+		held: {
+			subject: `Pick up at the lab: ${job.title}`,
+			heading: "Your print is waiting at the lab",
+			lines: [
+				`"${job.title}" finished${where}, and the lab technician has taken it off the printer to keep it safe.`,
+				'Go to the lab and ask the technician for it. If you find it yourself, tap "Collected" in the app.',
+			],
+		},
+		removed: {
+			subject: `Removed from the queue: ${job.title}`,
+			heading: "Your print was taken out of the queue",
+			lines: [
+				`The lab technician removed "${job.title}" from the queue, so it won't be printed.`,
+				job.failure_reason && job.failure_reason !== TECH_REMOVED
+					? `Reason: ${job.failure_reason}`
+					: "",
+				"Ask at the lab if you're not sure why. You can upload it again from the app.",
+			].filter(Boolean),
 		},
 		slot_expired: {
 			subject: `Slot missed: ${job.title}`,
