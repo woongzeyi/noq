@@ -271,6 +271,7 @@ export function jobFromRow(r: JobJoinRow, queuePosition: number | null = null): 
 		printerMode: r.printer_mode,
 		printerModelName: r.printer_model_name,
 		queuePosition,
+		waitingFor: null,
 		priority: r.priority,
 		wasBoosted: r.previous_priority !== null,
 		progress: r.progress,

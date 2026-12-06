@@ -680,6 +680,7 @@ export function Queue() {
 									{j.ownerName} · {fmtDuration(j.estSeconds)} · <ColourDot hex={j.colorHex} />{" "}
 									{fmtGrams(j.estGrams)} {j.material} · {j.printerModel}
 								</div>
+								{j.waitingFor && <div className="small waiting-for">On hold: {j.waitingFor}</div>}
 							</Link>
 							<div className="actions tight">
 								{j.wasBoosted ? (

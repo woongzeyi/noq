@@ -133,7 +133,9 @@ function StatusLine({ job: j }: { job: JobSummary }) {
 		case "pending_approval":
 			return <p className="status-line">The lab technician will review it soon.</p>;
 		case "queued":
-			return (
+			return j.waitingFor ? (
+				<p className="status-line">On hold: {j.waitingFor}</p>
+			) : (
 				<p className="status-line">
 					{j.queuePosition === 1 ? "Next in line" : `Position ${j.queuePosition} in the queue`}. It
 					starts on the first free printer with {j.material} loaded.

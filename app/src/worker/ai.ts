@@ -7,6 +7,7 @@
 // ILMU_MODEL and the ILMU_API_KEY secret.
 
 import type { AiCheck } from "../shared/types.ts";
+import { colourClose, colourName } from "./colours.ts";
 import { fmtDuration, getSettings, type SpoolRow } from "./db.ts";
 import type { Parsed3mf } from "./threemf.ts";
 
@@ -20,6 +21,7 @@ export async function prePrintCheck(env: Env, p: Parsed3mf, filename: string): P
 		model: string;
 	}>();
 
+	const settings = await getSettings(env.DB);
 	const warnings: string[] = [];
 	if (p.estSeconds > 6 * 3600) warnings.push(`Long print: about ${fmtDuration(p.estSeconds)}.`);
 	if (p.estGrams > 150) warnings.push(`Uses a lot of filament: ${p.estGrams.toFixed(0)} g.`);
@@ -34,9 +36,18 @@ export async function prePrintCheck(env: Env, p: Parsed3mf, filename: string): P
 		);
 	if (!p.printerModel) warnings.push("The file doesn't say which printer it was sliced for.");
 	const matching = spools.filter((s) => s.material.toUpperCase() === p.material.toUpperCase());
+	const strict = settings.colorMatch === "strict";
+	const colour = colourName(p.colorHex);
+	const sameColour = matching.filter((s) => colourClose(s.color_hex, p.colorHex));
 	if (!matching.length) warnings.push(`No ${p.material} spool in stock.`);
-	else if (!matching.some((s) => s.remaining_g >= p.estGrams))
-		warnings.push(`No ${p.material} spool has ${p.estGrams.toFixed(0)} g left.`);
+	else if (strict && !sameColour.length)
+		warnings.push(
+			`No ${colour} ${p.material} spool in stock (there's ${[...new Set(matching.map((s) => colourName(s.color_hex)))].join(", ")}). It won't print until one is added or the lab matches by material only.`,
+		);
+	else if (!(strict ? sameColour : matching).some((s) => s.remaining_g >= p.estGrams))
+		warnings.push(
+			`No ${strict ? `${colour} ` : ""}${p.material} spool has ${p.estGrams.toFixed(0)} g left.`,
+		);
 	if (!p.hasGcode)
 		warnings.push(
 			"The sliced G-code wasn't found in the file. Export it with File → Export plate sliced file.",
@@ -46,12 +57,7 @@ export async function prePrintCheck(env: Env, p: Parsed3mf, filename: string): P
 		? `${warnings.length} thing${warnings.length > 1 ? "s" : ""} to check before approving.`
 		: `Looks fine: ${fmtDuration(p.estSeconds)}, ${p.estGrams.toFixed(1)} g ${p.material}${p.supportUsed ? ", with supports" : ""}.`;
 
-	if (
-		!env.ILMU_API_KEY ||
-		!env.ILMU_API_BASE ||
-		!env.ILMU_MODEL ||
-		!(await getSettings(env.DB)).aiCheck
-	) {
+	if (!env.ILMU_API_KEY || !env.ILMU_API_BASE || !env.ILMU_MODEL || !settings.aiCheck) {
 		return { source: "rules", summary: ruleSummary, warnings };
 	}
 
