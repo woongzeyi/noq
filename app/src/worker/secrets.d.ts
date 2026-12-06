@@ -4,5 +4,7 @@ declare namespace Cloudflare {
 		TELEGRAM_BOT_TOKEN?: string;
 		TELEGRAM_WEBHOOK_SECRET?: string;
 		ILMU_API_KEY?: string;
+		RESEND_API_KEY?: string;
+		AGENTMAIL_API_KEY?: string;
 	}
 }
