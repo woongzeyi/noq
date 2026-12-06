@@ -370,9 +370,20 @@ jobs.post("/:id/reject", requireTech, async (c) => {
 
 /** Technician: move a queued job up, down, or to the top. "top" is reversible with "undo_top". */
 jobs.post("/:id/priority", requireTech, async (c) => {
-	const { action } = await c.req.json<{ action: "top" | "up" | "down" | "normal" | "undo_top" }>();
-	const id = c.req.param("id");
-	const db = c.env.DB;
+	const { action } = await c.req.json<{ action: PriorityAction }>();
+	const err = await movePriority(ctxOf(c), c.req.param("id")!, action);
+	return err ? c.json({ error: err }, 409) : c.json({ ok: true });
+});
+
+export type PriorityAction = "top" | "up" | "down" | "normal" | "undo_top";
+
+/** Move a queued print; returns an error message, or null when done. */
+export async function movePriority(
+	ctx: ReturnType<typeof ctxOf>,
+	id: string,
+	action: PriorityAction,
+): Promise<string | null> {
+	const db = ctx.env.DB;
 	const { results } = await db
 		.prepare(
 			`SELECT id, priority, queue_pos, previous_priority, previous_queue_pos FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`,
@@ -385,7 +396,7 @@ jobs.post("/:id/priority", requireTech, async (c) => {
 			previous_queue_pos: number | null;
 		}>();
 	const i = results.findIndex((r) => r.id === id);
-	if (i < 0) return c.json({ error: "Only queued jobs can be moved." }, 409);
+	if (i < 0) return "Only queued jobs can be moved.";
 	const me = results[i]!;
 	if (action === "top") {
 		const top = results[0]!;
@@ -400,9 +411,7 @@ jobs.post("/:id/priority", requireTech, async (c) => {
 			.run();
 	} else if (action === "undo_top") {
 		// Only reverses a boost; a job that was never boosted keeps its current spot.
-		if (me.previous_priority === null) {
-			return c.json({ error: "This job hasn't been moved to the top." }, 409);
-		}
+		if (me.previous_priority === null) return "This job hasn't been moved to the top.";
 		// Restores the job's own pre-Top priority/position, whatever other jobs were boosted
 		// since; the guard stops a concurrent second Undo from doing anything.
 		await db
@@ -434,9 +443,9 @@ jobs.post("/:id/priority", requireTech, async (c) => {
 			]);
 		}
 	}
-	await tick(ctxOf(c));
-	return c.json({ ok: true });
-});
+	await tick(ctx);
+	return null;
+}
 
 // ---------------------------------------------------------------- printing actions
 
@@ -475,29 +484,49 @@ jobs.post("/:id/done", async (c) => {
 
 /** Print failed (manual modes), or technician stops one (any mode). */
 jobs.post("/:id/failed", async (c) => {
-	const { job, isOwner, isTech } = await loadForAction(c);
+	const { user, job, isOwner, isTech } = await loadForAction(c);
 	if (!job) return c.json({ error: "Not found." }, 404);
 	const { progress, reason } = await c.req
 		.json<{ progress?: number; reason?: string }>()
 		.catch(() => ({ progress: undefined, reason: undefined }));
+	const r = await markFailed(ctxOf(c), job, { ...user, isOwner, isTech }, progress, reason);
+	return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, r.code);
+});
+
+export type Actor = { id: string; name: string; isOwner: boolean; isTech: boolean };
+type Outcome = { ok: true } | { ok: false; error: string; code: 403 | 409 };
+
+/**
+ * Failed (manual printers), or a technician stops a running print (automatic and simulated).
+ * Shared by the web app and the Telegram bot.
+ */
+export async function markFailed(
+	ctx: ReturnType<typeof ctxOf>,
+	job: JobJoinRow,
+	by: Actor,
+	progress?: number,
+	reason?: string,
+): Promise<Outcome> {
 	const manual = job.printer_mode === "tech_manual" || job.printer_mode === "student_self";
-	if (!(isTech || (isOwner && job.printer_mode === "student_self")))
-		return c.json({ error: "Not allowed." }, 403);
-	const ctx = ctxOf(c);
+	if (!(by.isTech || (by.isOwner && job.printer_mode === "student_self")))
+		return { ok: false, error: "Not allowed.", code: 403 };
+	const why = (reason || "").trim().slice(0, 200) || undefined;
 	// Counted as finished when the estimate ran out, but it actually failed.
 	if (manual && job.status === "done") {
-		const p = typeof progress === "number" ? progress : 1;
-		const ok = await failAfterFinish(ctx, job.id, p, (reason || "").slice(0, 200) || undefined);
-		return ok ? c.json({ ok }) : c.json({ error: "This print can't be marked failed now." }, 409);
+		const ok = await failAfterFinish(ctx, job.id, typeof progress === "number" ? progress : 1, why);
+		return ok ? { ok } : { ok: false, error: "This print can't be marked failed now.", code: 409 };
 	}
 	if (!manual) {
-		await requestStop(ctx, job.id, (reason || "Stopped by technician").slice(0, 200));
-		return c.json({ ok: true });
+		if (job.status !== "printing")
+			return { ok: false, error: "This print isn't printing.", code: 409 };
+		await requestStop(ctx, job.id, why || "Stopped by technician");
+		if (!by.isOwner) ctx.bg(notifyStudent(ctx.env, job.id, "removed", ctx.appUrl));
+		return { ok: true };
 	}
 	const p = typeof progress === "number" ? progress : job.progress;
-	const ok = await finishJob(ctx, job.id, "failed", p, (reason || "").slice(0, 200) || undefined);
-	return ok ? c.json({ ok }) : c.json({ error: "This print isn't printing." }, 409);
-});
+	const ok = await finishJob(ctx, job.id, "failed", p, why);
+	return ok ? { ok } : { ok: false, error: "This print isn't printing.", code: 409 };
+}
 
 /** Owner or technician has collected the print / cleared the plate. Nobody else can. */
 jobs.post("/:id/collect", async (c) => {
@@ -527,7 +556,9 @@ jobs.post("/:id/handover", requireTech, async (c) => {
 jobs.post("/:id/requeue", async (c) => {
 	const { job, isOwner, isTech } = await loadForAction(c);
 	if (!job || (!isOwner && !isTech)) return c.json({ error: "Not found." }, 404);
-	const r = await requeue(ctxOf(c), job.id);
+	const ctx = ctxOf(c);
+	const r = await requeue(ctx, job.id);
+	if (r === "ok" && !isOwner) ctx.bg(notifyStudent(c.env, job.id, "requeued", ctx.appUrl));
 	if (r === "plate")
 		return c.json({ error: "Clear the failed print off the plate first, then try again." }, 409);
 	if (r === "limit")
@@ -547,45 +578,56 @@ jobs.post("/:id/requeue", async (c) => {
 
 /** Owner withdraws a job that hasn't started, or declines a self-print slot. */
 jobs.post("/:id/cancel", async (c) => {
-	const { job, isOwner, isTech } = await loadForAction(c);
+	const { user, job, isOwner, isTech } = await loadForAction(c);
 	if (!job || (!isOwner && !isTech)) return c.json({ error: "Not found." }, 404);
 	const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: "" }));
-	const ctx = ctxOf(c);
+	const r = await cancelJob(ctxOf(c), job, { ...user, isOwner, isTech }, reason);
+	return r.ok ? c.json({ ok: true }) : c.json({ error: r.error }, r.code);
+});
+
+/** Withdraw (owner, before it starts) or cancel at any stage (technician). Emails the student. */
+export async function cancelJob(
+	ctx: ReturnType<typeof ctxOf>,
+	job: JobJoinRow,
+	by: Actor,
+	reason?: string,
+): Promise<Outcome> {
 	const techReason = reason?.trim().slice(0, 300) || TECH_REMOVED;
 	// Running, finished or waiting at the lab: only a technician can call those off.
 	if (job.status === "printing" || job.status === "done" || job.status === "held") {
-		if (!isTech)
-			return c.json(
-				{
-					error:
-						job.status === "printing"
-							? "Ask a lab technician to stop a print that's running."
-							: "This print can't be cancelled now.",
-				},
-				403,
-			);
+		if (!by.isTech)
+			return {
+				ok: false,
+				error:
+					job.status === "printing"
+						? "Ask a lab technician to stop a print that's running."
+						: "This print can't be cancelled now.",
+				code: 403,
+			};
 		const ok =
 			job.status === "printing"
 				? (await requestStop(ctx, job.id, techReason), true)
 				: await discardFinished(ctx, job.id, techReason);
-		if (!ok) return c.json({ error: "This print can't be cancelled now." }, 409);
-		if (!isOwner) ctx.bg(notifyStudent(c.env, job.id, "removed", ctx.appUrl));
-		return c.json({ ok });
+		if (!ok) return { ok: false, error: "This print can't be cancelled now.", code: 409 };
+		if (!by.isOwner) ctx.bg(notifyStudent(ctx.env, job.id, "removed", ctx.appUrl));
+		return { ok: true };
 	}
 	const ok = await finishJob(
 		ctx,
 		job.id,
 		"cancelled",
 		0,
-		isOwner ? "Withdrawn by owner" : techReason,
+		by.isOwner ? "Withdrawn by owner" : techReason,
 	);
-	if (!ok) return c.json({ error: "This print can't be cancelled now." }, 409);
+	if (!ok) return { ok: false, error: "This print can't be cancelled now.", code: 409 };
 	if (job.status === "pending_approval")
-		ctx.bg(closeApprovalMessages(c.env, job.id, isOwner ? "Withdrawn by the student" : "Removed"));
+		ctx.bg(
+			closeApprovalMessages(ctx.env, job.id, by.isOwner ? "Withdrawn by the student" : "Removed"),
+		);
 	// A technician removed someone else's print: tell the student.
-	if (!isOwner) ctx.bg(notifyStudent(c.env, job.id, "removed", ctx.appUrl));
-	return c.json({ ok });
-});
+	if (!by.isOwner) ctx.bg(notifyStudent(ctx.env, job.id, "removed", ctx.appUrl));
+	return { ok: true };
+}
 
 /** Student self-print: give the offered slot back and wait for the next one. */
 jobs.post("/:id/decline-slot", async (c) => {

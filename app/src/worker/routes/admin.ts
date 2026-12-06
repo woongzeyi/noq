@@ -189,21 +189,25 @@ admin.post("/printers/:id/clear-bed", async (c) => {
 	if (!p) return c.json({ error: "Not found." }, 404);
 	if (p.status === "printing" || p.status === "reserved")
 		return c.json({ error: "The printer is busy." }, 409);
+	await clearPlate(ctxOf(c), p, c.get("user")!.id);
+	return c.json({ ok: true });
+});
+
+/** "Plate cleared" on a printer, from the web app or Telegram. */
+export async function clearPlate(ctx: ReturnType<typeof ctxOf>, p: PrinterRow, userId: string) {
 	// A print on the plate: clear it the same way as from the job (a finished one waits at the lab for its student).
-	if (p.current_job_id && (await clearBed(ctxOf(c), p.current_job_id, c.get("user")!.id)))
-		return c.json({ ok: true });
-	await c.env.DB.batch([
-		c.env.DB.prepare(
+	if (p.current_job_id && (await clearBed(ctx, p.current_job_id, userId))) return;
+	await ctx.env.DB.batch([
+		ctx.env.DB.prepare(
 			`UPDATE printers SET bed_clear = 1, current_job_id = NULL, status = CASE WHEN status = 'offline' THEN 'offline' ELSE 'idle' END WHERE id = ?`,
 		).bind(p.id),
-		eventStmt(c.env.DB, "collected", "Plate cleared by technician.", {
+		eventStmt(ctx.env.DB, "collected", "Plate cleared by technician.", {
 			printerId: p.id,
 			jobId: p.current_job_id,
 		}),
 	]);
-	await tick(ctxOf(c));
-	return c.json({ ok: true });
-});
+	await tick(ctx);
+}
 
 // ---------------------------------------------------------------- spools
 

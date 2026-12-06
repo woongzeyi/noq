@@ -341,8 +341,13 @@ describe("Telegram bot", () => {
 
 		await tap(`started:${job.id}`);
 		expect((await getJob(student, job.id)).status).toBe("printing");
-		expect(sent("editMessageReplyMarkup").at(-1).reply_markup.inline_keyboard[0]).toEqual([
+		const running = sent("editMessageCaption")
+			.filter((m) => m.message_id === 56)
+			.at(-1);
+		expect(running.caption).toMatch(/Printing on A1 #1/);
+		expect(running.reply_markup.inline_keyboard[0]).toEqual([
 			{ text: "✅ Finished", callback_data: `finished:${job.id}` },
+			{ text: "❌ It failed", callback_data: `failask:${job.id}` },
 		]);
 		await tap(`started:${job.id}`);
 		expect(sent("answerCallbackQuery").at(-1).text).toBe("It isn't waiting to start any more.");
@@ -398,10 +403,13 @@ describe("Telegram bot", () => {
 		]);
 		await tap(`hold:${a.id}`);
 		expect((await getJob(student, a.id)).status).toBe("held");
-		expect(sent("editMessageReplyMarkup").at(-1)).toMatchObject({
-			message_id: 55,
-			reply_markup: { inline_keyboard: [[{ callback_data: `collect:${a.id}` }]] },
-		});
+		const heldMsg = sent("editMessageCaption")
+			.filter((m) => m.message_id === 55)
+			.at(-1);
+		expect(heldMsg.caption).toMatch(/Waiting at the lab/);
+		expect(heldMsg.reply_markup.inline_keyboard[0]).toEqual([
+			{ text: "🤝 Handed to student", callback_data: `collect:${a.id}` },
+		]);
 		await tap(`hold:${a.id}`);
 		expect(sent("answerCallbackQuery").at(-1).text).toBe("Already done.");
 		await tap(`collect:${a.id}`);
@@ -432,6 +440,119 @@ describe("Telegram bot", () => {
 		expect(edit.chat_id).toBe("777");
 		expect(edit.caption).toMatch(/Collected ✅/);
 		expect(edit.reply_markup.inline_keyboard).toEqual([]);
+	});
+
+	it("does every technician action from Telegram, and emails the student each time", async () => {
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
+		const tap = (data: string, message_id = 70) =>
+			webhook({
+				callback_query: {
+					id: "q",
+					data,
+					message: { chat: { id: 777 }, message_id },
+					from: { id: 9 },
+				},
+			});
+		const say = (text: string, replyTo?: number) =>
+			webhook({
+				message: {
+					chat: { id: 777 },
+					text,
+					...(replyTo ? { reply_to_message: { message_id: replyTo } } : {}),
+				},
+			});
+		const answer = () => sent("answerCallbackQuery").at(-1).text as string;
+		const mails = () =>
+			outbound
+				.filter((o) => o.url.includes("agentmail"))
+				.map((o) => (o.body as any).subject as string);
+		const settle = () => new Promise((r) => setTimeout(r, 80));
+		const kim = await loginByEmail("kim@student.monash.edu", outbound);
+
+		// Reject with a reason: the bot asks, the technician replies, the student gets the reason.
+		const r1 = await submitJob(kim, A1_WHITE(), { title: "Rejected one" });
+		await settle();
+		const approval = sent("sendPhoto").find((m) => /New print to approve/.test(m.caption));
+		expect(JSON.parse(approval.reply_markup).inline_keyboard[1][0].callback_data).toBe(
+			`rejectwhy:${r1.id}`,
+		);
+		await tap(`rejectwhy:${r1.id}`);
+		expect(sent("sendMessage").at(-1).reply_markup.force_reply).toBe(true);
+		await say("Too big for our printers", 4242);
+		expect(await getJob(kim, r1.id)).toMatchObject({
+			status: "rejected",
+			rejectReason: "Too big for our printers",
+		});
+
+		// Stop a running (simulated) print, with a reason given by reply.
+		outbound.length = 0;
+		const r2 = await submitJob(kim, A1_WHITE(), { title: "Stopped one", approveWith: tech });
+		await fastForward(r2.id, 0.5);
+		expect((await getJob(kim, r2.id)).status).toBe("printing");
+		await tap(`cancelask:${r2.id}`);
+		expect(
+			sent("editMessageReplyMarkup").at(-1).reply_markup.inline_keyboard[0][0].callback_data,
+		).toBe(`cancelyes:${r2.id}`);
+		await tap(`cancelwhy:${r2.id}`);
+		await say("Spaghetti", 4242);
+		expect(await getJob(kim, r2.id)).toMatchObject({
+			status: "cancelled",
+			failureReason: "Spaghetti",
+		});
+		await settle();
+		expect(mails()).toContain("Cancelled by the lab: Stopped one");
+
+		// Plate cleared, then Print again: the student is told it's going again.
+		await tap(`clear:${r2.id}`);
+		expect(answer()).toMatch(/Plate cleared/);
+		await tap(`again:${r2.id}`);
+		expect(answer()).toBe("Sent to print again 🔁");
+		await settle();
+		expect(mails()).toContain("Printing again: Stopped one");
+		await tap(`cancelyes:${r2.id}`);
+		expect((await getJob(kim, r2.id)).status).toBe("cancelled");
+		await tap(`clear:${r2.id}`);
+
+		// Manual print that ran out its estimate, then marked failed from Telegram.
+		await onlyPrinters(tech, ["A1 #1"], "tech_manual");
+		const r3 = await submitJob(kim, A1_WHITE({ grams: 20 }), {
+			title: "Failed one",
+			approveWith: tech,
+		});
+		await tap(`started:${r3.id}`);
+		await env.DB.prepare(`UPDATE jobs SET started_at = ? WHERE id = ?`)
+			.bind(Date.now() - r3.estSeconds * 1000 - 1000, r3.id)
+			.run();
+		expect((await getJob(kim, r3.id)).status).toBe("done");
+		await tap(`failask:${r3.id}`);
+		expect(
+			sent("editMessageReplyMarkup").at(-1).reply_markup.inline_keyboard[0][1].callback_data,
+		).toBe(`failpct:${r3.id}:50`);
+		outbound.length = 0;
+		await tap(`failpct:${r3.id}:50`);
+		expect(await getJob(kim, r3.id)).toMatchObject({ status: "failed", gramsUsed: 10 });
+		await settle();
+		expect(mails()).toContain("Print failed: Failed one");
+		await tap(`clear:${r3.id}`);
+
+		// /queue: prioritise and remove.
+		await onlyPrinters(tech, [], "simulated");
+		const q1 = await submitJob(kim, A1_WHITE(), { title: "First", approveWith: tech });
+		const q2 = await submitJob(kim, A1_WHITE(), { title: "Second", approveWith: tech });
+		expect(q2.status).toBe("queued");
+		await say("/queue");
+		const list = sent("sendMessage").at(-1);
+		expect(list.text).toMatch(/1\. First[\s\S]*2\. Second/);
+		await tap(`top:${q2.id}:q`);
+		expect((await getJob(kim, q2.id)).queuePosition).toBe(1);
+		expect(sent("editMessageText").at(-1).text).toMatch(/1\. Second/);
+		outbound.length = 0;
+		await tap(`cancelyes:${q1.id}:q`);
+		expect((await getJob(kim, q1.id)).status).toBe("cancelled");
+		await settle();
+		expect(mails()).toContain("Removed from the queue: First");
 	});
 
 	it("ignores requests without the webhook secret", async () => {

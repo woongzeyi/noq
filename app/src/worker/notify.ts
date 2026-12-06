@@ -220,6 +220,7 @@ export async function notifyApprovalRequest(
 					{ text: "✅ Approve", callback_data: `approve:${job.id}` },
 					{ text: "❌ Reject", callback_data: `reject:${job.id}` },
 				],
+				[{ text: "✍️ Reject with a reason…", callback_data: `rejectwhy:${job.id}` }],
 				[{ text: "Open in web app", url: `${appUrl}/tech/approvals` }],
 			],
 		);
@@ -273,19 +274,22 @@ async function editMessage(
 /** How recently an approval counts as "this is the same moment", so its message is reused. */
 const SAME_MOMENT_MS = 2 * 60_000;
 
+type SentMessage = { chatId: string; messageId: number };
+export type TgButton = { text: string; callback_data?: string; url?: string };
+
 /**
  * A print approved and sent straight to a Technician prints printer: turn each technician's approval
  * message into "Please start this print" instead of sending another. Returns the chats it edited.
  */
 async function reuseApprovalMessages(
 	env: Env,
-	job: NonNullable<Awaited<ReturnType<typeof getJob>>>,
+	job: JobJoinRow,
 	headline: string,
 	extra: string | undefined,
-	buttons: TgButton[][] | undefined,
+	buttons: TgButton[][],
 ): Promise<Set<string>> {
 	const done = new Set<string>();
-	const sent = safeJson<{ chatId: string; messageId: number }[]>(job.telegram_messages, []);
+	const sent = safeJson<SentMessage[]>(job.telegram_messages, []);
 	if (!sent.length) return done;
 	const approved = await env.DB.prepare(
 		`SELECT message, created_at FROM events WHERE job_id = ? AND type = 'approved' ORDER BY created_at DESC LIMIT 1`,
@@ -300,31 +304,35 @@ async function reuseApprovalMessages(
 			(extra ? `\n${esc(extra)}` : ""),
 	);
 	for (const m of sent) {
-		await editMessage(env, m.chatId, m.messageId, caption, buttons ?? []);
+		await editMessage(env, m.chatId, m.messageId, caption, buttons);
 		done.add(m.chatId);
 	}
 	return done;
 }
 
-/** Any other technician alert (failure, manual print to start, low filament), if that kind is switched on. */
+/**
+ * A technician alert (manual print to start, ready to collect, failed, low filament), if that kind is
+ * switched on. Alerts about a print carry every action that makes sense for it right now.
+ */
 export async function notifyTechnicians(
 	env: Env,
 	kind: TechAlert,
 	headline: string,
 	jobId?: string,
 	extra?: string,
-	buttons?: TgButton[][],
+	appUrl = "",
 ): Promise<void> {
 	if (!telegramConfigured(env)) return;
 	if (!(await getSettings(env.DB)).techAlerts[kind]) {
 		// No new message, but keep the one already in the chat true (and its buttons).
-		if (jobId) await refreshJobMessages(env, jobId);
+		if (jobId) await refreshJobMessages(env, jobId, appUrl);
 		return;
 	}
 	const job = jobId ? await getJob(env.DB, jobId) : null;
+	const buttons = job ? ((await liveMessage(env, job, appUrl))?.buttons ?? []) : undefined;
 	const edited =
 		job && kind === "manualStart"
-			? await reuseApprovalMessages(env, job, headline, extra, buttons)
+			? await reuseApprovalMessages(env, job, headline, extra, buttons ?? [])
 			: new Set<string>();
 	const photo = job ? await previewBytes(env, job) : null;
 	const caption =
@@ -352,52 +360,131 @@ export async function notifyTechnicians(
 			.run();
 }
 
-type SentMessage = { chatId: string; messageId: number };
+const btn = (text: string, data: string): TgButton => ({ text, callback_data: data });
+const cancelRow = (jobId: string, text = "✖ Cancel this print") => [
+	btn(text, `cancelask:${jobId}`),
+];
 
-/** What the technicians' message about a print says, and which buttons it has, at each status. */
-function liveMessage(
+/**
+ * What the technicians' message about a print says at each status, and its buttons: the same
+ * actions the web app offers a technician on that print.
+ */
+export async function liveMessage(
+	env: Env,
 	job: JobJoinRow,
-	appUrl: string,
-): { headline: string; buttons: TgButton[][] } | null {
+	appUrl = "",
+): Promise<{ headline: string; buttons: TgButton[][] } | null> {
+	const id = job.id;
 	const on = job.printer_name ?? "the printer";
 	const manual = job.printer_mode === "tech_manual" || job.printer_mode === "student_self";
-	const noLinks = (rows: TgButton[][]) =>
-		appUrl ? rows : rows.filter((r) => r.every((b) => !b.url));
+	const url = appUrl || env.PUBLIC_URL || "";
+	const open = (text: string): TgButton[][] => (url ? [[{ text, url: `${url}/jobs/${id}` }]] : []);
 	switch (job.status) {
 		case "pending_approval":
-			return null; // handled by the approval message itself
+			return null; // the approval message has its own buttons
 		case "queued":
-			return { headline: "Back in the queue", buttons: [] };
+			return {
+				headline: "Approved, waiting in the queue",
+				buttons: [
+					[
+						job.previous_priority !== null
+							? btn("☆ Undo priority", `untop:${id}`)
+							: btn("⭐ Prioritise", `top:${id}`),
+					],
+					cancelRow(id, "✖ Remove from the queue"),
+				],
+			};
 		case "assigned":
 			return job.printer_mode === "tech_manual"
 				? {
 						headline: `Please start this print on ${on}`,
-						buttons: noLinks(manualStartButtons(job.id, appUrl)),
+						buttons: [
+							[btn("▶️ I've started it", `started:${id}`)],
+							...open("Open in web app (download file)"),
+							cancelRow(id),
+						],
 					}
-				: { headline: `Sending to ${on}`, buttons: [] };
+				: { headline: `Sending to ${on}`, buttons: [cancelRow(id)] };
 		case "slot_offered":
-			return { headline: `${job.owner_name}'s turn on ${on}`, buttons: [] };
+			return {
+				headline: `${job.owner_name}'s turn on ${on}`,
+				buttons: [[btn("▶️ Mark started", `started:${id}`)], cancelRow(id)],
+			};
 		case "printing":
 			return {
 				headline: `Printing on ${on}`,
-				buttons: manual ? noLinks(manualRunningButtons(job.id, appUrl)) : [],
+				buttons: manual
+					? [
+							[btn("✅ Finished", `finished:${id}`), btn("❌ It failed", `failask:${id}`)],
+							cancelRow(id, "⏹ Stop and cancel"),
+						]
+					: [cancelRow(id, "⏹ Stop print")],
 			};
 		case "done":
-			return { headline: `Ready to collect: ${job.title}`, buttons: collectButtons(job.id) };
+			return {
+				headline: `Ready to collect: ${job.title}`,
+				buttons: [
+					[
+						btn("🤝 Handed to student", `collect:${id}`),
+						btn("📥 Took it off the plate", `hold:${id}`),
+					],
+					...(manual ? [[btn("❌ It failed", `failask:${id}`)]] : []),
+					cancelRow(id, "✖ Cancel (won't be collected)"),
+				],
+			};
 		case "held":
 			return {
 				headline: "Waiting at the lab",
-				buttons: [[{ text: "🤝 Handed to student", callback_data: `collect:${job.id}` }]],
+				buttons: [
+					[btn("🤝 Handed to student", `collect:${id}`)],
+					cancelRow(id, "✖ Cancel (won't be collected)"),
+				],
 			};
 		case "collected":
 			return { headline: "Collected ✅", buttons: [] };
 		case "failed":
-			return { headline: "Failed", buttons: [] };
-		case "cancelled":
-			return { headline: "Cancelled", buttons: [] };
+		case "cancelled": {
+			const plate = await env.DB.prepare(
+				`SELECT id FROM printers WHERE current_job_id = ? AND status = 'awaiting_clear'`,
+			)
+				.bind(id)
+				.first();
+			const again = !plate && job.approved_by !== null;
+			return {
+				headline: job.status === "failed" ? "Failed" : "Cancelled",
+				buttons: plate
+					? [[btn("🧹 Plate cleared", `clear:${id}`)]]
+					: again
+						? [[btn("🔁 Print again", `again:${id}`)]]
+						: [],
+			};
+		}
 		default:
 			return null;
 	}
+}
+
+/** Messages about a print, rewritten to its current state (with the latest event underneath). */
+export async function renderJobMessage(
+	env: Env,
+	job: JobJoinRow,
+	targets: SentMessage[],
+	appUrl = "",
+): Promise<void> {
+	const live = await liveMessage(env, job, appUrl);
+	if (!targets.length || !live) return;
+	const last = await env.DB.prepare(
+		`SELECT message FROM events WHERE job_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+	)
+		.bind(job.id)
+		.first<{ message: string }>();
+	const caption = tgText(
+		env,
+		jobCaption(job, live.headline) + (last ? `\n\n<i>${esc(last.message)}</i>` : ""),
+	);
+	await Promise.all(
+		targets.map((m) => editMessage(env, m.chatId, m.messageId, caption, live.buttons)),
+	);
 }
 
 /**
@@ -409,44 +496,8 @@ export async function refreshJobMessages(env: Env, jobId: string, appUrl = ""): 
 	if (!telegramConfigured(env)) return;
 	const job = await getJob(env.DB, jobId);
 	if (!job) return;
-	const sent = safeJson<SentMessage[]>(job.telegram_messages, []);
-	const live = liveMessage(job, appUrl || env.PUBLIC_URL || "");
-	if (!sent.length || !live) return;
-	const last = await env.DB.prepare(
-		`SELECT message FROM events WHERE job_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
-	)
-		.bind(jobId)
-		.first<{ message: string }>();
-	const caption = tgText(
-		env,
-		jobCaption(job, live.headline) + (last ? `\n\n<i>${esc(last.message)}</i>` : ""),
-	);
-	await Promise.all(
-		sent.map((m) => editMessage(env, m.chatId, m.messageId, caption, live.buttons)),
-	);
+	await renderJobMessage(env, job, safeJson<SentMessage[]>(job.telegram_messages, []), appUrl);
 }
-
-export type TgButton = { text: string; callback_data?: string; url?: string };
-
-/** Technician prints: start it from Telegram, or open the print to download the file. */
-export const manualStartButtons = (jobId: string, appUrl: string): TgButton[][] => [
-	[{ text: "▶️ I've started it", callback_data: `started:${jobId}` }],
-	[{ text: "Open in web app (download file)", url: `${appUrl}/jobs/${jobId}` }],
-];
-
-/** A manual print that's running: finish it here; a failure needs a reason and how far it got, so that's on the web. */
-export const manualRunningButtons = (jobId: string, appUrl: string): TgButton[][] => [
-	[{ text: "✅ Finished", callback_data: `finished:${jobId}` }],
-	[{ text: "It failed… (open web app)", url: `${appUrl}/jobs/${jobId}` }],
-];
-
-/** Buttons on a "Ready to collect" alert: the same two choices as on the job page. */
-export const collectButtons = (jobId: string) => [
-	[
-		{ text: "🤝 Handed to student", callback_data: `collect:${jobId}` },
-		{ text: "📥 Took it off the plate", callback_data: `hold:${jobId}` },
-	],
-];
 
 // ---------------------------------------------------------------- student emails
 
@@ -462,7 +513,8 @@ export type StudentNotice =
 	| "failed"
 	| "slot_expired"
 	| "removed"
-	| "held";
+	| "held"
+	| "requeued";
 
 export async function notifyStudent(
 	env: Env,
@@ -549,6 +601,16 @@ export async function notifyStudent(
 					: "",
 				"Ask at the lab if you're not sure why. You can upload it again from the app.",
 			].filter(Boolean),
+		},
+		requeued: {
+			subject: `Printing again: ${job.title}`,
+			heading: "Your print is going again",
+			lines: [
+				`The lab technician sent "${job.title}" back to print again.`,
+				job.status === "pending_approval"
+					? "It needs approving again first; you'll get an email when it is."
+					: "It's back in the queue; you'll get an email when it starts.",
+			],
 		},
 		slot_expired: {
 			subject: `Slot missed: ${job.title}`,
