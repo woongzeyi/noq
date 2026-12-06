@@ -31,7 +31,7 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
 	const { json, ...rest } = init;
 	const res = await fetch(`/api${path}`, {
 		...rest,
-		headers: json !== undefined ? { "content-type": "application/json", ...rest.headers } : rest.headers,
+		headers: json !== undefined ? { "content-type": "application/json", ...(rest.headers as Record<string, string> | undefined) } : rest.headers,
 		body: json !== undefined ? JSON.stringify(json) : rest.body,
 		credentials: "same-origin",
 	});

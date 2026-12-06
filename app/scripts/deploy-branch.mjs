@@ -56,5 +56,5 @@ try {
 	}
 	if (!orphans.length) console.log("No databases of deleted branches to clean up.");
 } catch (e) {
-	console.log(`Skipped cleaning up deleted branches' databases: ${e instanceof Error ? e.message : e}`);
+	console.log(`Skipped cleaning up deleted branches' databases: ${e instanceof Error ? e.message : String(e)}`);
 }

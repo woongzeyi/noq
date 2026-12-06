@@ -20,7 +20,7 @@ export function App() {
 	if (user === undefined || !config) return <div className="boot" />;
 	if (!user) return (
 		<>
-			<Login config={config} onLogin={loadMe} />
+			<Login />
 			{config.demo && <DemoLauncher onSignIn={loadMe} />}
 			<Toasts />
 		</>
@@ -232,7 +232,8 @@ function Nav({ user, path, onLogout, onUserChange }: { user: User; path: string;
 	);
 }
 
-function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
+/** Sign-in by emailed link. The demo sign-in is the floating DemoLauncher, rendered next to this. */
+function Login() {
 	const [email, setEmail] = useState("");
 	const [sent, setSent] = useState(false);
 	const [devLink, setDevLink] = useState<string | null>(null);

@@ -1,6 +1,7 @@
 # To do
 
-Live: https://jom-bina.gweetah.workers.dev (demo mode: use the **Student** / **Lab technician** sign-in buttons).
+Staging (use this to try things): https://staging-jom-bina.gweetah.workers.dev. Press **Demo** (bottom right) to sign in as a sample student or technician.
+Live: https://jom-bina.gweetah.workers.dev. It still runs the demo; the next merge of `staging` into `main` switches it to real sign-in.
 How it works: [docs/PROJECT.md](docs/PROJECT.md). Setup and deploy: [README.md](README.md).
 
 Tick items off here as they're done.
@@ -24,12 +25,12 @@ Tick items off here as they're done.
 ## Sun 6 Dec: Rainbow
 
 - [ ] Go through every flow on the live site as a student and as a technician, and fix or polish what's rough.
-- [ ] Work on any branch: each one has its own site at `https://<branch>-jom-bina.gweetah.workers.dev`. Try changes together on **https://staging-jom-bina.gweetah.workers.dev** (the `staging` branch), then merge `staging` into `main`. **Merging into `main` deploys to the live site automatically.**
+- [x] Merged into `staging` (6 Dec), with the other branches; they've been deleted. For new work, branch off `staging` (each branch gets its own site at `https://<branch>-jom-bina.gweetah.workers.dev`), merge back into `staging`, and delete the branch. **Merging into `main` deploys to the live site automatically.**
 - [ ] If campus says no to connecting printers, test the **Technician prints** and **Students print** modes properly.
 
 ## Mon 7 Dec: Jing Wen + Joelton
 
-- [ ] Switch to the real setup: set `DEMO_MODE` to `"false"` and fill in `TECHNICIAN_EMAILS` in `app/cloudflare.config.ts`, then add the real printers and spools and load each spool onto its printer ([README → Going live](README.md#going-live-at-the-makerspace)).
+- [ ] Switch to the real setup: give live its secrets, fill in `TECHNICIAN_EMAILS` (Monash addresses) in `app/cloudflare.config.ts`, merge `staging` into `main` (this turns demo mode off on live), then add the real printers and spools and load each spool onto its printer ([README → Going live](README.md#going-live-at-the-makerspace)).
 - [ ] Choose each printer's mode (**Printers → Settings**) depending on the campus answer.
 - [ ] If automatic printing is allowed: run the bridge on a laptop and do a small test print with someone at the printer ([bridge/README.md](bridge/README.md)).
 - [ ] Record the demo video (interview, using the app, feedback) and collect screenshots plus a quote.
@@ -42,6 +43,8 @@ Tick items off here as they're done.
 
 ## Known gaps (not blocking the demo)
 
-- **Student emails** go through AgentMail's free plan (100 a day, with an AgentMail footer). So far only the `feature-completion` branch site has the key; the live site and staging need `AGENTMAIL_API_KEY` set ([README → Configuration](README.md#configuration)).
+- **Keys:** neither staging nor live has the `AGENTMAIL_API_KEY` or `ILMU_API_KEY` secret yet, so there emails are only logged and the pre-print check uses rules only. Live has no Telegram secrets either ([README → Configuration](README.md#configuration)). Emails use AgentMail's free plan: 100 a day, with an AgentMail footer.
+- **Product name** is still "Makerspace Printing" (`APP_NAME` in `app/src/client/lib.tsx`, the email sender name in `app/src/worker/notify.ts`, and `app/index.html`).
+- **Auto-approve for small jobs** isn't built; every print needs a technician's OK.
 - **The bridge** has never run against a real printer.
 - **Automated tests** cover the API, scheduler, file parsing, emails and Telegram (`cd app && npm test`, see [app/test/README.md](app/test/README.md)). The React screens are still checked by hand.
