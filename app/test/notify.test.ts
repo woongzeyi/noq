@@ -184,6 +184,8 @@ describe("student and technician notifications", () => {
 		await tap(`collect:${job.id}`);
 		expect((await getJob(alice, job.id)).status).toBe("collected");
 		expect(telegram("answerCallbackQuery").at(-1).text).toBe("Handed to the student 🤝");
+		await settle();
+		expect(mails().at(-1)).toBe("Collected: Bracket");
 		// Every email went to the student, each with the plate picture.
 		for (const o of outbound.filter((o) => o.url.includes("agentmail"))) {
 			expect((o.body as any).to).toEqual(["alice@student.monash.edu"]);
@@ -231,6 +233,7 @@ describe("student and technician notifications", () => {
 			"removed",
 			"held",
 			"requeued",
+			"collected",
 		] as const) {
 			await notifyStudent(env, job.id, kind, "https://app.test");
 		}
@@ -246,6 +249,7 @@ describe("student and technician notifications", () => {
 			"Removed from the queue: Test print",
 			"Pick up at the lab: Test print",
 			"Printing again: Test print",
+			"Collected: Test print",
 		]);
 		for (const m of mails) {
 			expect(m.to).toEqual(["alice@student.monash.edu"]);
