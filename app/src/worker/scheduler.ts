@@ -44,7 +44,7 @@ export async function tick(ctx: Ctx): Promise<void> {
 		 WHERE pending_mode IS NOT NULL AND status IN ('idle','offline','awaiting_clear')`,
 	).run();
 	await advanceSimulated(ctx, settings);
-	await expireSlots(ctx);
+	await expireSlots(ctx, settings);
 	await assignQueued(ctx, settings);
 }
 
@@ -67,7 +67,15 @@ async function advanceSimulated(ctx: Ctx, settings: Settings): Promise<void> {
 	}
 }
 
-async function expireSlots(ctx: Ctx): Promise<void> {
+// The first bound parameter is the current waiting limit. The row being returned is
+// assigned or offered, so it has no waiting slot to reclaim when the queue is full.
+export const returnToQueueStatus = `CASE WHEN
+	(SELECT role FROM users WHERE id = jobs.user_id) = 'technician'
+	OR (SELECT COUNT(*) FROM jobs AS waiting WHERE waiting.user_id = jobs.user_id
+		AND waiting.status IN ('pending_approval','queued')) < ?1
+	THEN 'queued' ELSE 'cancelled' END`;
+
+async function expireSlots(ctx: Ctx, settings: Settings): Promise<void> {
 	const { results } = await ctx.env.DB.prepare(
 		`SELECT * FROM jobs WHERE status = 'slot_offered' AND slot_expires_at < ?`,
 	)
@@ -78,16 +86,16 @@ async function expireSlots(ctx: Ctx): Promise<void> {
 		const res = await ctx.env.DB.batch([
 			// To the back of the queue, so the printer goes to the next person rather than straight back to this job.
 			ctx.env.DB.prepare(
-				`UPDATE jobs SET status = 'queued', printer_id = NULL, spool_id = NULL, slot_expires_at = NULL, queue_pos = ?, updated_at = ?
-				 WHERE id = ? AND status = 'slot_offered'`,
-			).bind(t, t, job.id),
+				`UPDATE jobs SET status = ${returnToQueueStatus}, printer_id = NULL, spool_id = NULL, slot_expires_at = NULL, queue_pos = ?2, updated_at = ?2
+				 WHERE id = ?3 AND status = 'slot_offered'`,
+			).bind(settings.maxQueuedPerUser, t, job.id),
 			ctx.env.DB.prepare(
 				`UPDATE printers SET status = 'idle', current_job_id = NULL WHERE id = ? AND current_job_id = ?`,
 			).bind(job.printer_id, job.id),
 			eventStmt(
 				ctx.env.DB,
 				"slot_expired",
-				"Slot expired without the print being started; moved to the back of the queue.",
+				"Slot expired. The print returns to the queue if there is room, or is cancelled and can be retried.",
 				{
 					jobId: job.id,
 					printerId: job.printer_id,
@@ -144,9 +152,9 @@ export async function waitingReasons(db: D1Database, jobs: JobRow[]): Promise<Ma
 		.all<SpoolRow>();
 	const { results: active } = await db
 		.prepare(
-			`SELECT user_id, COUNT(*) AS n FROM jobs WHERE status IN ('assigned','slot_offered','printing') GROUP BY user_id`,
-		)
-		.all<{ user_id: string; n: number }>();
+		`SELECT j.user_id, COUNT(*) AS n FROM printers p JOIN jobs j ON j.id = p.current_job_id GROUP BY j.user_id`,
+	)
+	.all<{ user_id: string; n: number }>();
 	const activeByUser = new Map(active.map((a) => [a.user_id, a.n]));
 	const t = now();
 
@@ -163,7 +171,7 @@ export async function waitingReasons(db: D1Database, jobs: JobRow[]): Promise<Ma
 		});
 		let reason: string | null = null;
 		if ((activeByUser.get(job.user_id) ?? 0) >= settings.maxPrintingPerUser)
-			reason = `Waiting for another print by the same student to finish (${settings.maxPrintingPerUser} at a time).`;
+			reason = `Waiting for another print by the same student to leave a printer (${settings.maxPrintingPerUser} at a time).`;
 		else if (!withinOpeningHours(settings, job.est_seconds))
 			reason = `Waiting for opening hours (${settings.openingHours.open}–${settings.openingHours.close}): it has to finish before closing.`;
 		else if (!models.length)
@@ -223,10 +231,10 @@ async function assignQueued(ctx: Ctx, settings: Settings): Promise<void> {
 	const spoolOf = new Map(spools.map((s) => [s.printer_id!, s]));
 	const usage = await usageSeconds7d(db);
 
-	// Jobs each student already has on printers.
+	// Include jobs physically awaiting removal. Held prints have already left the printer.
 	const { results: active } = await db
 		.prepare(
-			`SELECT user_id, COUNT(*) AS n FROM jobs WHERE status IN ('assigned','slot_offered','printing') GROUP BY user_id`,
+			`SELECT j.user_id, COUNT(*) AS n FROM printers p JOIN jobs j ON j.id = p.current_job_id GROUP BY j.user_id`,
 		)
 		.all<{ user_id: string; n: number }>();
 	const activeByUser = new Map(active.map((a) => [a.user_id, a.n]));
@@ -297,9 +305,12 @@ async function assign(
 		.prepare(
 			`UPDATE jobs SET status = ?, printer_id = ?, spool_id = ?, slot_expires_at = ?, started_at = ?,
 			   progress = 0, attempts = attempts + 1, updated_at = ?
-			 WHERE id = ? AND status = 'queued'`,
+			 WHERE id = ?7 AND status = 'queued'
+			   AND (SELECT COUNT(*) FROM printers p JOIN jobs active ON active.id = p.current_job_id
+			     WHERE active.user_id = jobs.user_id AND active.id != jobs.id
+			     AND active.status != 'queued') < ?8`,
 		)
-		.bind(status, printer.id, spool.id, slotExpires, startedAt, t, job.id)
+		.bind(status, printer.id, spool.id, slotExpires, startedAt, t, job.id, settings.maxPrintingPerUser)
 		.run();
 	if (!res.meta.changes) {
 		await db
@@ -619,7 +630,8 @@ export async function requeue(
 			`UPDATE jobs SET status = ?6, queue_pos = ?2, printer_id = NULL, spool_id = NULL, progress = 0,
 			   started_at = NULL, finished_at = NULL, grams_used = NULL, failure_reason = NULL,
 			   collected_at = NULL, collected_by = NULL, updated_at = ?3
-			 WHERE id = ?1
+			 WHERE id = ?1 AND status IN ('failed','cancelled')
+			   AND approved_by IS NOT NULL AND (grams_used IS NULL OR collected_at IS NOT NULL)
 			   AND ((SELECT role FROM users WHERE id = ?5) = 'technician'
 			     OR (SELECT COUNT(*) FROM jobs AS mine WHERE mine.user_id = ?5 AND mine.status IN ('pending_approval','queued')) < ?4)`,
 		)
