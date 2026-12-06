@@ -16,8 +16,6 @@ import {
 } from "./db.ts";
 import { colourClose, colourName } from "./colours.ts";
 import {
-	collectButtons,
-	manualStartButtons,
 	notifyApprovalRequest,
 	notifyStudent,
 	notifyTechnicians,
@@ -357,7 +355,7 @@ async function assign(
 				`Please start this print on ${printer.name}`,
 				job.id,
 				`Download the file, start it on ${printer.name}, then tap "I've started it".`,
-				manualStartButtons(job.id, ctx.appUrl),
+				ctx.appUrl,
 			),
 		);
 	return true;
@@ -497,11 +495,11 @@ export async function finishJob(
 				`Ready to collect: ${job.title}`,
 				jobId,
 				`${printerName ?? "The printer"} finished. Hand it to the student, or take it off the plate to free the printer and keep it at the lab (the student gets an email).`,
-				collectButtons(jobId),
+				ctx.appUrl,
 			),
 		);
 	if (outcome === "failed")
-		ctx.bg(notifyTechnicians(ctx.env, "failed", "A print failed", jobId, reason));
+		ctx.bg(notifyTechnicians(ctx.env, "failed", "A print failed", jobId, reason, ctx.appUrl));
 	if (outcome === "cancelled") ctx.bg(refreshJobMessages(ctx.env, jobId, ctx.appUrl));
 
 	// Low-stock alert, once when crossing the threshold.
@@ -632,7 +630,7 @@ export async function failAfterFinish(
 		),
 	]);
 	ctx.bg(notifyStudent(ctx.env, jobId, "failed", ctx.appUrl));
-	ctx.bg(notifyTechnicians(ctx.env, "failed", "A print failed", jobId, reason));
+	ctx.bg(notifyTechnicians(ctx.env, "failed", "A print failed", jobId, reason, ctx.appUrl));
 	return true;
 }
 
