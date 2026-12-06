@@ -11,8 +11,12 @@ import { fmtDuration, type SpoolRow } from "./db.ts";
 import type { Parsed3mf } from "./threemf.ts";
 
 export async function prePrintCheck(env: Env, p: Parsed3mf, filename: string): Promise<AiCheck> {
-	const { results: spools } = await env.DB.prepare(`SELECT * FROM spools WHERE archived = 0`).all<SpoolRow>();
-	const { results: printers } = await env.DB.prepare(`SELECT model FROM printers WHERE status != 'offline'`).all<{
+	const { results: spools } = await env.DB.prepare(
+		`SELECT * FROM spools WHERE archived = 0`,
+	).all<SpoolRow>();
+	const { results: printers } = await env.DB.prepare(
+		`SELECT model FROM printers WHERE status != 'offline'`,
+	).all<{
 		model: string;
 	}>();
 
@@ -21,15 +25,22 @@ export async function prePrintCheck(env: Env, p: Parsed3mf, filename: string): P
 	if (p.estGrams > 150) warnings.push(`Uses a lot of filament: ${p.estGrams.toFixed(0)} g.`);
 	if (p.outsidePlate) warnings.push("Part of the model is outside the build plate.");
 	if (p.filaments.filter((f) => f.grams > 0).length > 1)
-		warnings.push("Uses more than one filament. The A1 printers here have no AMS, so it may need manual swaps.");
+		warnings.push(
+			"Uses more than one filament. The A1 printers here have no AMS, so it may need manual swaps.",
+		);
 	if (p.printerModel && printers.length && !printers.some((x) => x.model === p.printerModel))
-		warnings.push(`Sliced for ${p.printerModel}, but the lab has ${[...new Set(printers.map((x) => x.model))].join(", ")}.`);
+		warnings.push(
+			`Sliced for ${p.printerModel}, but the lab has ${[...new Set(printers.map((x) => x.model))].join(", ")}.`,
+		);
 	if (!p.printerModel) warnings.push("The file doesn't say which printer it was sliced for.");
 	const matching = spools.filter((s) => s.material.toUpperCase() === p.material.toUpperCase());
 	if (!matching.length) warnings.push(`No ${p.material} spool in stock.`);
 	else if (!matching.some((s) => s.remaining_g >= p.estGrams))
 		warnings.push(`No ${p.material} spool has ${p.estGrams.toFixed(0)} g left.`);
-	if (!p.hasGcode) warnings.push("The sliced G-code wasn't found in the file. Export it with File → Export plate sliced file.");
+	if (!p.hasGcode)
+		warnings.push(
+			"The sliced G-code wasn't found in the file. Export it with File → Export plate sliced file.",
+		);
 
 	const ruleSummary = warnings.length
 		? `${warnings.length} thing${warnings.length > 1 ? "s" : ""} to check before approving.`
@@ -50,7 +61,11 @@ export async function prePrintCheck(env: Env, p: Parsed3mf, filename: string): P
 			supports: p.supportUsed,
 			outsidePlate: p.outsidePlate,
 			labPrinters: [...new Set(printers.map((x) => x.model))],
-			spoolsInStock: spools.map((s) => ({ material: s.material, colour: s.color_name, gramsLeft: Math.round(s.remaining_g) })),
+			spoolsInStock: spools.map((s) => ({
+				material: s.material,
+				colour: s.color_name,
+				gramsLeft: Math.round(s.remaining_g),
+			})),
 			ruleWarnings: warnings,
 		};
 		const res = await fetch(`${String(env.ILMU_API_BASE).replace(/\/$/, "")}/chat/completions`, {
@@ -84,10 +99,16 @@ export async function prePrintCheck(env: Env, p: Parsed3mf, filename: string): P
 		return {
 			source: "ilmu",
 			summary: (json.summary || ruleSummary).slice(0, 300),
-			warnings: [...warnings, ...(json.warnings ?? []).slice(0, 3).map((w) => String(w).slice(0, 200))],
+			warnings: [
+				...warnings,
+				...(json.warnings ?? []).slice(0, 3).map((w) => String(w).slice(0, 200)),
+			],
 		};
 	} catch (e) {
-		console.error("AI pre-print check failed, using rules only:", e instanceof Error ? e.message : e);
+		console.error(
+			"AI pre-print check failed, using rules only:",
+			e instanceof Error ? e.message : e,
+		);
 		return { source: "rules", summary: ruleSummary, warnings };
 	}
 }

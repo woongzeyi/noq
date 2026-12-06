@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+	type ReactNode,
+} from "react";
 import type { JobStatus, JobSummary, PrinterMode, PrinterStatus, Spool } from "../shared/types.ts";
 
 // ---------------------------------------------------------------- brand
@@ -11,7 +18,10 @@ export function BrandMark({ size = 22 }: { size?: number }) {
 	return (
 		<svg className="brand-mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
 			<rect width="32" height="32" rx="8" fill="var(--accent)" />
-			<path d="M16 6 7 10.5v11L16 26l9-4.5v-11L16 6Zm0 2.4 6.6 3.3L16 15 9.4 11.7 16 8.4Z" fill="var(--accent-text)" />
+			<path
+				d="M16 6 7 10.5v11L16 26l9-4.5v-11L16 6Zm0 2.4 6.6 3.3L16 15 9.4 11.7 16 8.4Z"
+				fill="var(--accent-text)"
+			/>
 		</svg>
 	);
 }
@@ -27,11 +37,20 @@ export class ApiError extends Error {
 	}
 }
 
-export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+export async function api<T = unknown>(
+	path: string,
+	init: RequestInit & { json?: unknown } = {},
+): Promise<T> {
 	const { json, ...rest } = init;
 	const res = await fetch(`/api${path}`, {
 		...rest,
-		headers: json !== undefined ? { "content-type": "application/json", ...(rest.headers as Record<string, string> | undefined) } : rest.headers,
+		headers:
+			json !== undefined
+				? {
+						"content-type": "application/json",
+						...(rest.headers as Record<string, string> | undefined),
+					}
+				: rest.headers,
 		body: json !== undefined ? JSON.stringify(json) : rest.body,
 		credentials: "same-origin",
 	});
@@ -40,10 +59,14 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
 	return data;
 }
 
-export const post = <T = unknown,>(path: string, json: unknown = {}) => api<T>(path, { method: "POST", json });
+export const post = <T = unknown,>(path: string, json: unknown = {}) =>
+	api<T>(path, { method: "POST", json });
 
 /** Fetches on mount and every `intervalMs` (for live status). */
-export function usePoll<T>(path: string | null, intervalMs = 4000): { data: T | null; error: string | null; reload: () => void } {
+export function usePoll<T>(
+	path: string | null,
+	intervalMs = 4000,
+): { data: T | null; error: string | null; reload: () => void } {
 	const [data, setData] = useState<T | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const pathRef = useRef(path);
@@ -92,7 +115,15 @@ export function usePath(): string {
 	);
 }
 
-export function Link({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
+export function Link({
+	to,
+	children,
+	className,
+}: {
+	to: string;
+	children: ReactNode;
+	className?: string;
+}) {
 	return (
 		<a
 			href={to}
@@ -134,7 +165,12 @@ export function fmtTime(ts: number): string {
 }
 
 export function fmtDateTime(ts: number): string {
-	return new Date(ts).toLocaleString("en-MY", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+	return new Date(ts).toLocaleString("en-MY", {
+		day: "numeric",
+		month: "short",
+		hour: "numeric",
+		minute: "2-digit",
+	});
 }
 
 export const STATUS_LABEL: Record<JobStatus, string> = {
@@ -186,7 +222,9 @@ export const MODE_LABEL: Record<PrinterMode, string> = {
 
 /** How worried to be about a spool: "bad" is below its low threshold, "warn" is getting there. */
 export type StockLevel = "ok" | "warn" | "bad";
-export function stockLevel(s: Pick<Spool, "remainingGrams" | "initialGrams" | "lowThresholdGrams">): StockLevel {
+export function stockLevel(
+	s: Pick<Spool, "remainingGrams" | "initialGrams" | "lowThresholdGrams">,
+): StockLevel {
 	if (s.remainingGrams < s.lowThresholdGrams) return "bad";
 	if (s.remainingGrams < Math.max(2 * s.lowThresholdGrams, 0.25 * s.initialGrams)) return "warn";
 	return "ok";
@@ -194,10 +232,21 @@ export function stockLevel(s: Pick<Spool, "remainingGrams" | "initialGrams" | "l
 export const STOCK_LABEL: Record<StockLevel, string> = { ok: "", warn: "Running low", bad: "Low" };
 
 /** Thin filament gauge, coloured by stock level. */
-export function StockBar({ spool }: { spool: Pick<Spool, "remainingGrams" | "initialGrams" | "lowThresholdGrams"> }) {
+export function StockBar({
+	spool,
+}: {
+	spool: Pick<Spool, "remainingGrams" | "initialGrams" | "lowThresholdGrams">;
+}) {
 	const pct = Math.max(0, Math.min(1, spool.remainingGrams / spool.initialGrams));
 	return (
-		<div className={`stock-bar stock-${stockLevel(spool)}`} role="meter" aria-valuemin={0} aria-valuemax={spool.initialGrams} aria-valuenow={Math.round(spool.remainingGrams)} aria-label="Filament left">
+		<div
+			className={`stock-bar stock-${stockLevel(spool)}`}
+			role="meter"
+			aria-valuemin={0}
+			aria-valuemax={spool.initialGrams}
+			aria-valuenow={Math.round(spool.remainingGrams)}
+			aria-label="Filament left"
+		>
 			<div style={{ width: `${pct * 100}%` }} />
 		</div>
 	);
@@ -208,13 +257,22 @@ export function ColourDot({ hex, title }: { hex: string; title?: string }) {
 }
 
 /** Plate preview image (private; served through the API with the session cookie). */
-export function Preview({ job, size = "md" }: { job: Pick<JobSummary, "id" | "hasPreview" | "title">; size?: "sm" | "md" | "lg" }) {
+export function Preview({
+	job,
+	size = "md",
+}: {
+	job: Pick<JobSummary, "id" | "hasPreview" | "title">;
+	size?: "sm" | "md" | "lg";
+}) {
 	const [failed, setFailed] = useState(false);
 	if (!job.hasPreview || failed)
 		return (
 			<div className={`preview preview-${size} preview-empty`} aria-label="No preview available">
 				<svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true">
-					<path d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3Zm0 2.2 6.6 3.3L12 11.8 5.4 8.5 12 5.2Z" fill="currentColor" />
+					<path
+						d="M12 3 3 7.5v9L12 21l9-4.5v-9L12 3Zm0 2.2 6.6 3.3L12 11.8 5.4 8.5 12 5.2Z"
+						fill="currentColor"
+					/>
 				</svg>
 			</div>
 		);
@@ -232,7 +290,14 @@ export function Preview({ job, size = "md" }: { job: Pick<JobSummary, "id" | "ha
 export function ProgressBar({ value, label }: { value: number; label?: string }) {
 	const pct = Math.round(value * 100);
 	return (
-		<div className="progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={label}>
+		<div
+			className="progress"
+			role="progressbar"
+			aria-valuenow={pct}
+			aria-valuemin={0}
+			aria-valuemax={100}
+			aria-label={label}
+		>
 			<div className="progress-fill" style={{ width: `${pct}%` }} />
 		</div>
 	);

@@ -46,7 +46,9 @@ export function MyPrints({ user, demo }: { user: User; demo: boolean }) {
 					<p className="muted">
 						Hi {greetingName(user.name)}.{" "}
 						{printers.data &&
-							(free ? `${free} of ${printers.data.printers.length} printers are free right now.` : "All printers are busy right now.")}
+							(free
+								? `${free} of ${printers.data.printers.length} printers are free right now.`
+								: "All printers are busy right now.")}
 					</p>
 				</div>
 				<Link to="/new" className="btn btn-primary">
@@ -57,7 +59,9 @@ export function MyPrints({ user, demo }: { user: User; demo: boolean }) {
 			{data && !jobs.length && (
 				<div className="empty">
 					<h2>No prints yet</h2>
-					<p>Slice your model in Bambu Studio, export the sliced plate as a .3mf, and drop it in.</p>
+					<p>
+						Slice your model in Bambu Studio, export the sliced plate as a .3mf, and drop it in.
+					</p>
 					<Link to="/new" className="btn btn-primary">
 						Submit your first print
 					</Link>
@@ -131,20 +135,23 @@ function StatusLine({ job: j }: { job: JobSummary }) {
 		case "queued":
 			return (
 				<p className="status-line">
-					{j.queuePosition === 1 ? "Next in line" : `Position ${j.queuePosition} in the queue`}. It starts on the first free printer
-					with {j.material} loaded.
+					{j.queuePosition === 1 ? "Next in line" : `Position ${j.queuePosition} in the queue`}. It
+					starts on the first free printer with {j.material} loaded.
 				</p>
 			);
 		case "assigned":
 			return (
 				<p className="status-line">
-					{j.printerMode === "tech_manual" ? `The technician will start it on ${j.printerName}.` : `Sending to ${j.printerName}…`}
+					{j.printerMode === "tech_manual"
+						? `The technician will start it on ${j.printerName}.`
+						: `Sending to ${j.printerName}…`}
 				</p>
 			);
 		case "slot_offered":
 			return (
 				<p className="status-line strong">
-					Go to the lab and start it on {j.printerName} before {j.slotExpiresAt ? fmtTime(j.slotExpiresAt) : "the slot ends"}.
+					Go to the lab and start it on {j.printerName} before{" "}
+					{j.slotExpiresAt ? fmtTime(j.slotExpiresAt) : "the slot ends"}.
 				</p>
 			);
 		case "printing": {
@@ -159,13 +166,23 @@ function StatusLine({ job: j }: { job: JobSummary }) {
 			);
 		}
 		case "done":
-			return <p className="status-line strong">Finished on {j.printerName}. Please collect it. The next print can't start until you do.</p>;
+			return (
+				<p className="status-line strong">
+					Finished on {j.printerName}. Please collect it. The next print can't start until you do.
+				</p>
+			);
 		case "failed":
-			return <p className="status-line">It stopped at {Math.round(j.progress * 100)}%{j.failureReason ? `: ${j.failureReason}` : "."}</p>;
+			return (
+				<p className="status-line">
+					It stopped at {Math.round(j.progress * 100)}%
+					{j.failureReason ? `: ${j.failureReason}` : "."}
+				</p>
+			);
 		case "rejected":
 			return (
 				<p className="status-line">
-					Not approved{j.rejectedBy ? ` by ${j.rejectedBy}` : ""}. {j.rejectReason ? `Reason: ${j.rejectReason}` : "No reason given."}
+					Not approved{j.rejectedBy ? ` by ${j.rejectedBy}` : ""}.{" "}
+					{j.rejectReason ? `Reason: ${j.rejectReason}` : "No reason given."}
 				</p>
 			);
 		default:
@@ -211,10 +228,16 @@ function OwnerActions({ job: j, onChange }: { job: JobSummary; onChange: () => v
 			</ActionButton>,
 		);
 	}
-	const onPlate = j.status === "done" || ((j.status === "failed" || j.status === "cancelled") && j.gramsUsed !== null && !j.collectedAt);
+	const onPlate =
+		j.status === "done" ||
+		((j.status === "failed" || j.status === "cancelled") && j.gramsUsed !== null && !j.collectedAt);
 	if (onPlate)
 		buttons.push(
-			<ActionButton key="c" kind="primary" onClick={act("collect", j.status === "done" ? "Collected. Enjoy!" : "Plate cleared.")}>
+			<ActionButton
+				key="c"
+				kind="primary"
+				onClick={act("collect", j.status === "done" ? "Collected. Enjoy!" : "Plate cleared.")}
+			>
 				{j.status === "done" ? "Collected" : "I've cleared the plate"}
 			</ActionButton>,
 		);
@@ -226,7 +249,12 @@ function OwnerActions({ job: j, onChange }: { job: JobSummary; onChange: () => v
 		);
 	if (["pending_approval", "queued"].includes(j.status))
 		buttons.push(
-			<ActionButton key="x" kind="ghost" confirm="Withdraw this print?" onClick={act("cancel", "Withdrawn.")}>
+			<ActionButton
+				key="x"
+				kind="ghost"
+				confirm="Withdraw this print?"
+				onClick={act("cancel", "Withdrawn.")}
+			>
 				Withdraw
 			</ActionButton>,
 		);
@@ -250,7 +278,10 @@ export function NewPrint({ demo }: { demo: boolean }) {
 		try {
 			const form = new FormData();
 			form.set("file", file);
-			const { job } = await api<{ job: JobSummary }>("/jobs/upload", { method: "POST", body: form });
+			const { job } = await api<{ job: JobSummary }>("/jobs/upload", {
+				method: "POST",
+				body: form,
+			});
 			setDraft(job);
 			setTitle(job.title);
 		} catch (e) {
@@ -273,7 +304,9 @@ export function NewPrint({ demo }: { demo: boolean }) {
 				</header>
 				<div className="card review">
 					<Preview job={draft} size="lg" />
-					<p className="muted small center">This is what's on the plate. Make sure it's the right file.</p>
+					<p className="muted small center">
+						This is what's on the plate. Make sure it's the right file.
+					</p>
 					<dl className="facts">
 						<div>
 							<dt>Print time</dt>
@@ -303,7 +336,11 @@ export function NewPrint({ demo }: { demo: boolean }) {
 									))}
 								</ul>
 							)}
-							{draft.ai.warnings.length > 0 && <p className="small muted">You can still submit. The technician will see these notes too.</p>}
+							{draft.ai.warnings.length > 0 && (
+								<p className="small muted">
+									You can still submit. The technician will see these notes too.
+								</p>
+							)}
 						</div>
 					)}
 					<label className="field">
@@ -312,7 +349,13 @@ export function NewPrint({ demo }: { demo: boolean }) {
 					</label>
 					<label className="field">
 						<span>Note for the technician (optional)</span>
-						<textarea value={note} maxLength={500} rows={2} onChange={(e) => setNote(e.target.value)} placeholder="e.g. for my FYP prototype, due Friday" />
+						<textarea
+							value={note}
+							maxLength={500}
+							rows={2}
+							onChange={(e) => setNote(e.target.value)}
+							placeholder="e.g. for my FYP prototype, due Friday"
+						/>
 					</label>
 					<div className="actions">
 						<ActionButton
@@ -410,8 +453,18 @@ export function NewPrint({ demo }: { demo: boolean }) {
 
 export function JobDetail({ id, user }: { id: string; user: User }) {
 	const { data, error, reload } = usePoll<{ job: JobSummary; events: JobEvent[] }>(`/jobs/${id}`);
-	if (error) return <div className="page"><p className="error-box">{error}</p></div>;
-	if (!data) return <div className="page"><p className="muted">Loading…</p></div>;
+	if (error)
+		return (
+			<div className="page">
+				<p className="error-box">{error}</p>
+			</div>
+		);
+	if (!data)
+		return (
+			<div className="page">
+				<p className="muted">Loading…</p>
+			</div>
+		);
 	const j = data.job;
 	const isOwner = j.ownerId === user.id;
 	return (
@@ -441,13 +494,13 @@ export function JobDetail({ id, user }: { id: string; user: User }) {
 						</dd>
 					</div>
 					<div>
-							<dt>Printer</dt>
-							<dd>
-								{j.printerName
-									? `${j.printerName}${j.printerModelName ? ` (${j.printerModelName})` : ""}`
-									: "Not assigned yet"}
-							</dd>
-						</div>
+						<dt>Printer</dt>
+						<dd>
+							{j.printerName
+								? `${j.printerName}${j.printerModelName ? ` (${j.printerModelName})` : ""}`
+								: "Not assigned yet"}
+						</dd>
+					</div>
 					<div>
 						<dt>File</dt>
 						<dd className="filename" title={j.filename}>
@@ -486,5 +539,8 @@ export function JobDetail({ id, user }: { id: string; user: User }) {
 /** First name for the greeting, or the whole name when it starts with a title ("Mr Khilal", not "Mr"). */
 function greetingName(name: string): string {
 	const [first = name, ...rest] = name.trim().split(/\s+/);
-	return /^(mr|mrs|ms|miss|dr|prof|encik|en|puan|pn|cik|tuan|madam|sir)\.?$/i.test(first) && rest.length ? name.trim() : first;
+	return /^(mr|mrs|ms|miss|dr|prof|encik|en|puan|pn|cik|tuan|madam|sir)\.?$/i.test(first) &&
+		rest.length
+		? name.trim()
+		: first;
 }

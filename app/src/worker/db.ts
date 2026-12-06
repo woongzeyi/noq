@@ -13,7 +13,12 @@ export const now = () => Date.now();
 
 export function newId(prefix = ""): string {
 	const bytes = crypto.getRandomValues(new Uint8Array(10));
-	return prefix + Array.from(bytes, (b) => b.toString(36).padStart(2, "0")).join("").slice(0, 16);
+	return (
+		prefix +
+		Array.from(bytes, (b) => b.toString(36).padStart(2, "0"))
+			.join("")
+			.slice(0, 16)
+	);
 }
 
 export function randomToken(bytes = 32): string {
@@ -42,9 +47,13 @@ export async function ensureSchema(db: D1Database): Promise<void> {
 		// Statements are applied one by one so a partially-applied migration can resume:
 		// CREATE TABLE IF NOT EXISTS and duplicate-column ALTERs are safe to re-run.
 		for (const sql of SCHEMA) {
-			await db.prepare(sql).run().catch((e) => {
-				if (!/duplicate column|already exists/i.test(e instanceof Error ? e.message : String(e))) throw e;
-			});
+			await db
+				.prepare(sql)
+				.run()
+				.catch((e) => {
+					if (!/duplicate column|already exists/i.test(e instanceof Error ? e.message : String(e)))
+						throw e;
+				});
 		}
 		// v1→v2: users who signed up before names were confirmed keep their saved name.
 		await db.prepare(`UPDATE users SET name_set = 1 WHERE name_set = 0 AND TRIM(name) != ''`).run();
@@ -73,7 +82,9 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 export async function getSettings(db: D1Database): Promise<Settings> {
-	const { results } = await db.prepare(`SELECT key, value FROM settings`).all<{ key: string; value: string }>();
+	const { results } = await db
+		.prepare(`SELECT key, value FROM settings`)
+		.all<{ key: string; value: string }>();
 	const s: Record<string, unknown> = { ...DEFAULT_SETTINGS };
 	for (const r of results) {
 		try {
@@ -110,7 +121,9 @@ export function eventStmt(
 	ids: { jobId?: string | null; printerId?: string | null } = {},
 ): D1PreparedStatement {
 	return db
-		.prepare(`INSERT INTO events (id, job_id, printer_id, type, message, created_at) VALUES (?, ?, ?, ?, ?, ?)`)
+		.prepare(
+			`INSERT INTO events (id, job_id, printer_id, type, message, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+		)
 		.bind(newId("e_"), ids.jobId ?? null, ids.printerId ?? null, type, message, now());
 }
 
@@ -252,9 +265,9 @@ export function jobFromRow(r: JobJoinRow, queuePosition: number | null = null): 
 		printerName: r.printer_name,
 		printerMode: r.printer_mode,
 		printerModelName: r.printer_model_name,
-			queuePosition,
-			priority: r.priority,
-			wasBoosted: r.previous_priority !== null,
+		queuePosition,
+		priority: r.priority,
+		wasBoosted: r.previous_priority !== null,
 		progress: r.progress,
 		slotExpiresAt: r.slot_expires_at,
 		startedAt: r.started_at,
@@ -292,7 +305,9 @@ export async function getJob(db: D1Database, id: string): Promise<JobJoinRow | n
 }
 
 export async function technicians(db: D1Database): Promise<UserRow[]> {
-	const { results } = await db.prepare(`SELECT * FROM users WHERE role = 'technician'`).all<UserRow>();
+	const { results } = await db
+		.prepare(`SELECT * FROM users WHERE role = 'technician'`)
+		.all<UserRow>();
 	return results;
 }
 

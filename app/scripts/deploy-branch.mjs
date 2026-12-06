@@ -5,11 +5,14 @@
 //   3. deletes the databases of branches that no longer exist on GitHub.
 import { execFileSync } from "node:child_process";
 
-const branch = process.env.WORKERS_CI_BRANCH || execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim();
+const branch =
+	process.env.WORKERS_CI_BRANCH ||
+	execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { encoding: "utf8" }).trim();
 // The team account, so databases land next to the Worker. Same ID as in cloudflare.config.ts.
 process.env.CLOUDFLARE_ACCOUNT_ID ||= "ef68f172fa153d01a000c684652fd7ab";
 
-const cf = (...args) => execFileSync("npx", ["cf", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+const cf = (...args) =>
+	execFileSync("npx", ["cf", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 const json = (text) => JSON.parse(text.slice(text.search(/[[{]/)));
 
 /** Keep in step with slug() in cloudflare.config.ts. */
@@ -43,18 +46,26 @@ execFileSync("npx", ["cf", "previews", "deploy"], { stdio: "inherit" });
 // 3. Delete databases left behind by deleted branches. Skipped (never guessed) when the branch list
 // can't be read or looks wrong, so a failed lookup can't delete a live branch's data.
 try {
-	const heads = execFileSync("git", ["ls-remote", "--heads", "origin"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+	const heads = execFileSync("git", ["ls-remote", "--heads", "origin"], {
+		encoding: "utf8",
+		stdio: ["ignore", "pipe", "pipe"],
+	})
 		.split("\n")
 		.map((line) => line.split("refs/heads/")[1])
 		.filter(Boolean);
-	if (!heads.includes("main") || !heads.includes(branch)) throw new Error(`unexpected branch list: ${heads.join(", ") || "(empty)"}`);
+	if (!heads.includes("main") || !heads.includes(branch))
+		throw new Error(`unexpected branch list: ${heads.join(", ") || "(empty)"}`);
 	const wanted = new Set(heads.map(dbName));
-	const orphans = json(cf("d1", "list")).filter((d) => /^jom-bina-.+-db$/.test(d.name) && !KEEP.has(d.name) && !wanted.has(d.name));
+	const orphans = json(cf("d1", "list")).filter(
+		(d) => /^jom-bina-.+-db$/.test(d.name) && !KEEP.has(d.name) && !wanted.has(d.name),
+	);
 	for (const d of orphans) {
 		cf("d1", "delete", d.uuid, "--force");
 		console.log(`Deleted ${d.name}: its branch no longer exists.`);
 	}
 	if (!orphans.length) console.log("No databases of deleted branches to clean up.");
 } catch (e) {
-	console.log(`Skipped cleaning up deleted branches' databases: ${e instanceof Error ? e.message : String(e)}`);
+	console.log(
+		`Skipped cleaning up deleted branches' databases: ${e instanceof Error ? e.message : String(e)}`,
+	);
 }

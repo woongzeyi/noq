@@ -8,7 +8,9 @@ export function ctxOf(c: Context<AppEnv>): Ctx {
 		appUrl: c.get("appUrl"),
 		bg: (p) =>
 			c.executionCtx.waitUntil(
-				p.catch((e: unknown) => console.error("background task failed", e instanceof Error ? e.message : e)),
+				p.catch((e: unknown) =>
+					console.error("background task failed", e instanceof Error ? e.message : e),
+				),
 			),
 	};
 }

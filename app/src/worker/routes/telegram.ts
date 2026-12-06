@@ -14,37 +14,54 @@ tg.post("/link", requireTech, async (c) => {
 	if (!telegramConfigured(c.env) || !c.env.TELEGRAM_BOT_USERNAME)
 		return c.json({ error: "The Telegram bot isn't set up on this deployment yet." }, 503);
 	const code = randomToken(12);
-	await c.env.DB.prepare(`INSERT INTO telegram_link_codes (code, user_id, expires_at) VALUES (?, ?, ?)`)
+	await c.env.DB.prepare(
+		`INSERT INTO telegram_link_codes (code, user_id, expires_at) VALUES (?, ?, ?)`,
+	)
 		.bind(code, c.get("user")!.id, now() + 15 * 60_000)
 		.run();
 	return c.json({ url: `https://t.me/${c.env.TELEGRAM_BOT_USERNAME}?start=${code}` });
 });
 
 tg.post("/unlink", requireTech, async (c) => {
-	await c.env.DB.prepare(`UPDATE users SET telegram_chat_id = NULL WHERE id = ?`).bind(c.get("user")!.id).run();
+	await c.env.DB.prepare(`UPDATE users SET telegram_chat_id = NULL WHERE id = ?`)
+		.bind(c.get("user")!.id)
+		.run();
 	return c.json({ ok: true });
 });
 
 /** Points the bot's webhook at this deployment. Run once after deploying. */
 tg.post("/setup", requireTech, async (c) => {
 	if (!telegramConfigured(c.env) || !c.env.TELEGRAM_WEBHOOK_SECRET)
-		return c.json({ error: "Set the TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET secrets first." }, 503);
+		return c.json(
+			{ error: "Set the TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET secrets first." },
+			503,
+		);
 	const url = `${c.get("appUrl")}/api/telegram/webhook`;
 	const r = await telegram(c.env, "setWebhook", {
 		url,
 		secret_token: c.env.TELEGRAM_WEBHOOK_SECRET,
 		allowed_updates: ["message", "callback_query"],
 	});
-	return r ? c.json({ ok: true, url }) : c.json({ error: "Telegram rejected the webhook. Check the bot token." }, 502);
+	return r
+		? c.json({ ok: true, url })
+		: c.json({ error: "Telegram rejected the webhook. Check the bot token." }, 502);
 });
 
 type Update = {
 	message?: { chat: { id: number }; text?: string; from?: { first_name?: string } };
-	callback_query?: { id: string; data?: string; message?: { chat: { id: number } }; from: { id: number } };
+	callback_query?: {
+		id: string;
+		data?: string;
+		message?: { chat: { id: number } };
+		from: { id: number };
+	};
 };
 
 tg.post("/webhook", async (c) => {
-	if (!c.env.TELEGRAM_WEBHOOK_SECRET || c.req.header("x-telegram-bot-api-secret-token") !== c.env.TELEGRAM_WEBHOOK_SECRET)
+	if (
+		!c.env.TELEGRAM_WEBHOOK_SECRET ||
+		c.req.header("x-telegram-bot-api-secret-token") !== c.env.TELEGRAM_WEBHOOK_SECRET
+	)
 		return c.text("forbidden", 403);
 	const u = await c.req.json<Update>();
 
@@ -58,14 +75,21 @@ tg.post("/webhook", async (c) => {
 				.bind(m[1], now())
 				.first<{ user_id: string }>();
 			if (row) {
-				await c.env.DB.prepare(`UPDATE users SET telegram_chat_id = ? WHERE id = ?`).bind(chatId, row.user_id).run();
-				const user = await c.env.DB.prepare(`SELECT * FROM users WHERE id = ?`).bind(row.user_id).first<UserRow>();
+				await c.env.DB.prepare(`UPDATE users SET telegram_chat_id = ? WHERE id = ?`)
+					.bind(chatId, row.user_id)
+					.run();
+				const user = await c.env.DB.prepare(`SELECT * FROM users WHERE id = ?`)
+					.bind(row.user_id)
+					.first<UserRow>();
 				await telegram(c.env, "sendMessage", {
 					chat_id: chatId,
 					text: `Linked to ${toUser(user!).name}. New print requests will arrive here with Approve and Reject buttons.`,
 				});
 			} else {
-				await telegram(c.env, "sendMessage", { chat_id: chatId, text: "That link has expired. Get a new one from the web app (Settings → Telegram)." });
+				await telegram(c.env, "sendMessage", {
+					chat_id: chatId,
+					text: "That link has expired. Get a new one from the web app (Settings → Telegram).",
+				});
 			}
 		} else {
 			await telegram(c.env, "sendMessage", {
@@ -79,15 +103,23 @@ tg.post("/webhook", async (c) => {
 	const cq = u.callback_query;
 	if (cq?.data && cq.message) {
 		const chatId = String(cq.message.chat.id);
-		const tech = await c.env.DB.prepare(`SELECT * FROM users WHERE telegram_chat_id = ? AND role = 'technician'`)
+		const tech = await c.env.DB.prepare(
+			`SELECT * FROM users WHERE telegram_chat_id = ? AND role = 'technician'`,
+		)
 			.bind(chatId)
 			.first<UserRow>();
 		// Same access policy as the web app: a linked chat only approves if its account's
 		// email is still on an allowed Monash domain (and the role survived re-validation).
 		// The demo technician (@demo.local) counts too, but only in demo mode, as in the web app.
-		const allowed = tech && (emailAllowed(c.env, tech.email) || (isDemo(c.env) && tech.email === DEMO_USERS.technician.email));
+		const allowed =
+			tech &&
+			(emailAllowed(c.env, tech.email) ||
+				(isDemo(c.env) && tech.email === DEMO_USERS.technician.email));
 		if (!allowed) {
-			await telegram(c.env, "answerCallbackQuery", { callback_query_id: cq.id, text: "This chat isn't linked to a technician account." });
+			await telegram(c.env, "answerCallbackQuery", {
+				callback_query_id: cq.id,
+				text: "This chat isn't linked to a technician account.",
+			});
 			return c.json({ ok: true });
 		}
 		const [action, jobId] = cq.data.split(":");

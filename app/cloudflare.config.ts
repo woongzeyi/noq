@@ -37,54 +37,62 @@ export default defineConfig(({ isPreview, mode }) => {
 	// `npm run dev` evaluates the live config locally; it keeps demo mode so the app can be tried there.
 	const localDev = mode === "development";
 	return {
-	// The team account ("Jom-bina Gweetah"). Deploys from a login without access to it fail instead of going elsewhere.
-	accountId: "ef68f172fa153d01a000c684652fd7ab",
-	worker: {
-		name: "jom-bina",
-		compatibilityDate: "2026-11-27",
-		entrypoint,
-		assets: {
-			notFoundHandling: "single-page-application",
-			runWorkerFirst: ["/api/*"],
-		},
-		// Advances simulated printers, expires slot offers, dispatches queued jobs.
-		// Cron Triggers only run on the live site; elsewhere requests do the same work (see SITE).
-		triggers: live ? [triggers.scheduled({ schedule: "* * * * *" })] : [],
-		env: {
-			DB:
-				site === "live"
-					? bindings.d1({ name: "jom-bina-db", id: "abee4326-d8c9-4ffb-912e-f8a50bd34156" })
-					: site === "staging"
-						? bindings.d1({ name: "jom-bina-staging-db", id: "e958465f-bac2-4999-aabb-61b234a5cdcc" })
-						: // scripts/deploy-branch.mjs finds or creates this branch's database and passes its ID.
-							bindings.d1({ name: process.env.BRANCH_DB_NAME ?? `jom-bina-${slug(currentBranch())}-db`, id: process.env.BRANCH_DB_ID }),
-			FILES: bindings.r2({ name: live ? "jom-bina-files" : "jom-bina-staging-files" }),
+		// The team account ("Jom-bina Gweetah"). Deploys from a login without access to it fail instead of going elsewhere.
+		accountId: "ef68f172fa153d01a000c684652fd7ab",
+		worker: {
+			name: "jom-bina",
+			compatibilityDate: "2026-11-27",
+			entrypoint,
+			assets: {
+				notFoundHandling: "single-page-application",
+				runWorkerFirst: ["/api/*"],
+			},
+			// Advances simulated printers, expires slot offers, dispatches queued jobs.
+			// Cron Triggers only run on the live site; elsewhere requests do the same work (see SITE).
+			triggers: live ? [triggers.scheduled({ schedule: "* * * * *" })] : [],
+			env: {
+				DB:
+					site === "live"
+						? bindings.d1({ name: "jom-bina-db", id: "abee4326-d8c9-4ffb-912e-f8a50bd34156" })
+						: site === "staging"
+							? bindings.d1({
+									name: "jom-bina-staging-db",
+									id: "e958465f-bac2-4999-aabb-61b234a5cdcc",
+								})
+							: // scripts/deploy-branch.mjs finds or creates this branch's database and passes its ID.
+								bindings.d1({
+									name: process.env.BRANCH_DB_NAME ?? `jom-bina-${slug(currentBranch())}-db`,
+									id: process.env.BRANCH_DB_ID,
+								}),
+				FILES: bindings.r2({ name: live ? "jom-bina-files" : "jom-bina-staging-files" }),
 
-			// Demo logins, sample files, seeded data and simulated printers. On everywhere except the live
-			// site (main). Sign-in on live then needs EMAIL_FROM (and TECHNICIAN_EMAILS) set up.
-			DEMO_MODE: bindings.text(live && !localDev ? "false" : "true"),
-			// "live", "staging" or "branch". Anything but "live" runs the scheduler from requests (no cron there).
-			SITE: bindings.text(site),
-			// The AgentMail inbox emails are sent from. Emails also need the AGENTMAIL_API_KEY secret (or, with a
-			// domain of our own, RESEND_API_KEY and an address on that domain). Without a key they are only logged,
-			// and in demo mode the sign-in link is shown on screen.
-			EMAIL_FROM: bindings.text("gweetah@agentmail.to"),
-			// Comma-separated emails that get the technician role on first login. Sign-in only accepts
-			// @student.monash.edu and @monash.edu addresses (src/worker/auth.ts), so these must be Monash too.
-			TECHNICIAN_EMAILS: bindings.text(""),
-			// ILMU's OpenAI-compatible endpoint and model for the AI pre-print check. The check only uses them
-			// when the ILMU_API_KEY secret is set too; without it, it falls back to rule-based warnings.
-			ILMU_API_BASE: bindings.text("https://api.ilmu.ai/v1"),
-			ILMU_MODEL: bindings.text("ilmu-glm-5.3-flash"),
-			// Telegram bot username (without @), used to build the link-your-account deep link.
-			// Live has @gweetah_bot, staging @TestingGweetahBot (its token is set on the staging site in Cloudflare).
-			// Branch sites have none: a bot's webhook can only point at one site.
-			TELEGRAM_BOT_USERNAME: bindings.text(live ? "gweetah_bot" : site === "staging" ? "TestingGweetahBot" : ""),
+				// Demo logins, sample files, seeded data and simulated printers. On everywhere except the live
+				// site (main). Sign-in on live then needs EMAIL_FROM (and TECHNICIAN_EMAILS) set up.
+				DEMO_MODE: bindings.text(live && !localDev ? "false" : "true"),
+				// "live", "staging" or "branch". Anything but "live" runs the scheduler from requests (no cron there).
+				SITE: bindings.text(site),
+				// The AgentMail inbox emails are sent from. Emails also need the AGENTMAIL_API_KEY secret (or, with a
+				// domain of our own, RESEND_API_KEY and an address on that domain). Without a key they are only logged,
+				// and in demo mode the sign-in link is shown on screen.
+				EMAIL_FROM: bindings.text("gweetah@agentmail.to"),
+				// Comma-separated emails that get the technician role on first login. Sign-in only accepts
+				// @student.monash.edu and @monash.edu addresses (src/worker/auth.ts), so these must be Monash too.
+				TECHNICIAN_EMAILS: bindings.text(""),
+				// ILMU's OpenAI-compatible endpoint and model for the AI pre-print check. The check only uses them
+				// when the ILMU_API_KEY secret is set too; without it, it falls back to rule-based warnings.
+				ILMU_API_BASE: bindings.text("https://api.ilmu.ai/v1"),
+				ILMU_MODEL: bindings.text("ilmu-glm-5.3-flash"),
+				// Telegram bot username (without @), used to build the link-your-account deep link.
+				// Live has @gweetah_bot, staging @TestingGweetahBot (its token is set on the staging site in Cloudflare).
+				// Branch sites have none: a bot's webhook can only point at one site.
+				TELEGRAM_BOT_USERNAME: bindings.text(
+					live ? "gweetah_bot" : site === "staging" ? "TestingGweetahBot" : "",
+				),
 
-			// Optional secrets (set with `cf workers secrets update`, see the README):
-			// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, ILMU_API_KEY, AGENTMAIL_API_KEY, RESEND_API_KEY. Typed in src/worker/secrets.d.ts.
-			// Not declared here so the app deploys without them; each feature switches off when its secret is missing.
+				// Optional secrets (set with `cf workers secrets update`, see the README):
+				// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, ILMU_API_KEY, AGENTMAIL_API_KEY, RESEND_API_KEY. Typed in src/worker/secrets.d.ts.
+				// Not declared here so the app deploys without them; each feature switches off when its secret is missing.
+			},
 		},
-	},
-};
+	};
 });

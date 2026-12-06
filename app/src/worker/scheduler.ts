@@ -72,10 +72,15 @@ async function expireSlots(ctx: Ctx): Promise<void> {
 			ctx.env.DB.prepare(
 				`UPDATE printers SET status = 'idle', current_job_id = NULL WHERE id = ? AND current_job_id = ?`,
 			).bind(job.printer_id, job.id),
-			eventStmt(ctx.env.DB, "slot_expired", "Slot expired without the print being started; moved to the back of the queue.", {
-				jobId: job.id,
-				printerId: job.printer_id,
-			}),
+			eventStmt(
+				ctx.env.DB,
+				"slot_expired",
+				"Slot expired without the print being started; moved to the back of the queue.",
+				{
+					jobId: job.id,
+					printerId: job.printer_id,
+				},
+			),
 		]);
 		if (res[0]!.meta.changes) ctx.bg(notifyStudent(ctx.env, job.id, "slot_expired", ctx.appUrl));
 	}
@@ -106,14 +111,17 @@ function colourClose(a: string, b: string): boolean {
 export async function usageSeconds7d(db: D1Database): Promise<Map<string, number>> {
 	const since = now() - 7 * 86400_000;
 	const { results } = await db
-		.prepare(`SELECT printer_id, SUM(seconds) AS s FROM usage WHERE created_at > ? GROUP BY printer_id`)
+		.prepare(
+			`SELECT printer_id, SUM(seconds) AS s FROM usage WHERE created_at > ? GROUP BY printer_id`,
+		)
 		.bind(since)
 		.all<{ printer_id: string; s: number }>();
 	const m = new Map(results.map((r) => [r.printer_id, r.s]));
 	const { results: running } = await db
 		.prepare(`SELECT printer_id, est_seconds, progress FROM jobs WHERE status = 'printing'`)
 		.all<{ printer_id: string; est_seconds: number; progress: number }>();
-	for (const r of running) m.set(r.printer_id, (m.get(r.printer_id) ?? 0) + r.est_seconds * r.progress);
+	for (const r of running)
+		m.set(r.printer_id, (m.get(r.printer_id) ?? 0) + r.est_seconds * r.progress);
 	return m;
 }
 
@@ -157,14 +165,17 @@ async function assignQueued(ctx: Ctx, settings: Settings): Promise<void> {
 			if (!s) return false;
 			if (job.printer_model && p.model !== job.printer_model) return false;
 			if (s.material.toUpperCase() !== job.material.toUpperCase()) return false;
-			if (settings.colorMatch === "strict" && !colourClose(s.color_hex, job.color_hex)) return false;
+			if (settings.colorMatch === "strict" && !colourClose(s.color_hex, job.color_hex))
+				return false;
 			return s.remaining_g >= job.est_grams;
 		});
 		if (!eligible.length) continue;
 
 		// Even use: least print-hours over the last 7 days. Never wait for a "fairer" printer.
 		// Ties (e.g. two unused printers) go to the lower name, so the choice is predictable.
-		eligible.sort((a, b) => (usage.get(a.id) ?? 0) - (usage.get(b.id) ?? 0) || a.name.localeCompare(b.name));
+		eligible.sort(
+			(a, b) => (usage.get(a.id) ?? 0) - (usage.get(b.id) ?? 0) || a.name.localeCompare(b.name),
+		);
 		const printer = eligible[0]!;
 		const spool = spoolOf.get(printer.id)!;
 
@@ -176,11 +187,19 @@ async function assignQueued(ctx: Ctx, settings: Settings): Promise<void> {
 	}
 }
 
-async function assign(ctx: Ctx, settings: Settings, job: JobRow, printer: PrinterRow, spool: SpoolRow): Promise<boolean> {
+async function assign(
+	ctx: Ctx,
+	settings: Settings,
+	job: JobRow,
+	printer: PrinterRow,
+	spool: SpoolRow,
+): Promise<boolean> {
 	const db = ctx.env.DB;
 	const t = now();
 	const claim = await db
-		.prepare(`UPDATE printers SET status = 'reserved', current_job_id = ? WHERE id = ? AND status = 'idle' AND bed_clear = 1`)
+		.prepare(
+			`UPDATE printers SET status = 'reserved', current_job_id = ? WHERE id = ? AND status = 'idle' AND bed_clear = 1`,
+		)
 		.bind(job.id, printer.id)
 		.run();
 	if (!claim.meta.changes) return false;
@@ -210,14 +229,23 @@ async function assign(ctx: Ctx, settings: Settings, job: JobRow, printer: Printe
 		.bind(status, printer.id, spool.id, slotExpires, startedAt, t, job.id)
 		.run();
 	if (!res.meta.changes) {
-		await db.prepare(`UPDATE printers SET status = 'idle', current_job_id = NULL WHERE id = ? AND current_job_id = ?`)
+		await db
+			.prepare(
+				`UPDATE printers SET status = 'idle', current_job_id = NULL WHERE id = ? AND current_job_id = ?`,
+			)
 			.bind(printer.id, job.id)
 			.run();
 		return false;
 	}
-	if (status === "printing") await db.prepare(`UPDATE printers SET status = 'printing' WHERE id = ?`).bind(printer.id).run();
+	if (status === "printing")
+		await db.prepare(`UPDATE printers SET status = 'printing' WHERE id = ?`).bind(printer.id).run();
 
-	const stmts = [eventStmt(db, "assigned", `Assigned to ${printer.name} (${printer.mode.replace("_", " ")}).`, { jobId: job.id, printerId: printer.id })];
+	const stmts = [
+		eventStmt(db, "assigned", `Assigned to ${printer.name} (${printer.mode.replace("_", " ")}).`, {
+			jobId: job.id,
+			printerId: printer.id,
+		}),
+	];
 	if (printer.mode === "auto") {
 		stmts.push(
 			db
@@ -233,7 +261,14 @@ async function assign(ctx: Ctx, settings: Settings, job: JobRow, printer: Printe
 	if (status === "printing") ctx.bg(notifyStudent(ctx.env, job.id, "printing", ctx.appUrl));
 	if (status === "slot_offered") ctx.bg(notifyStudent(ctx.env, job.id, "slot_offered", ctx.appUrl));
 	if (printer.mode === "tech_manual")
-		ctx.bg(notifyTechnicians(ctx.env, `Please start this print on ${printer.name}`, job.id, `Download the file from the web app.`));
+		ctx.bg(
+			notifyTechnicians(
+				ctx.env,
+				`Please start this print on ${printer.name}`,
+				job.id,
+				`Download the file from the web app.`,
+			),
+		);
 	return true;
 }
 
@@ -275,7 +310,12 @@ export async function finishJob(
 	const job = await db.prepare(`SELECT * FROM jobs WHERE id = ?`).bind(jobId).first<JobRow>();
 	if (!job) return false;
 	const printerName = job.printer_id
-		? (await db.prepare(`SELECT name FROM printers WHERE id = ?`).bind(job.printer_id).first<{ name: string }>())?.name
+		? (
+				await db
+					.prepare(`SELECT name FROM printers WHERE id = ?`)
+					.bind(job.printer_id)
+					.first<{ name: string }>()
+			)?.name
 		: null;
 	const t = now();
 
@@ -291,8 +331,16 @@ export async function finishJob(
 			.run();
 		if (!res.meta.changes) return false;
 		await db.batch([
-			db.prepare(`UPDATE printers SET status = 'idle', current_job_id = NULL WHERE current_job_id = ? AND status = 'reserved'`).bind(jobId),
-			db.prepare(`UPDATE bridge_commands SET status = 'cancelled', updated_at = ? WHERE job_id = ? AND status = 'pending'`).bind(t, jobId),
+			db
+				.prepare(
+					`UPDATE printers SET status = 'idle', current_job_id = NULL WHERE current_job_id = ? AND status = 'reserved'`,
+				)
+				.bind(jobId),
+			db
+				.prepare(
+					`UPDATE bridge_commands SET status = 'cancelled', updated_at = ? WHERE job_id = ? AND status = 'pending'`,
+				)
+				.bind(t, jobId),
 			eventStmt(db, "cancelled", reason ? `Cancelled: ${reason}` : "Cancelled.", { jobId }),
 		]);
 		await tick(ctx);
@@ -313,14 +361,29 @@ export async function finishJob(
 	if (!res.meta.changes) return false;
 
 	await db.batch([
-		db.prepare(`UPDATE spools SET remaining_g = MAX(0, remaining_g - ?) WHERE id = ?`).bind(grams, job.spool_id),
-		db.prepare(`UPDATE printers SET status = 'awaiting_clear', bed_clear = 0 WHERE id = ?`).bind(job.printer_id),
+		db
+			.prepare(`UPDATE spools SET remaining_g = MAX(0, remaining_g - ?) WHERE id = ?`)
+			.bind(grams, job.spool_id),
+		db
+			.prepare(`UPDATE printers SET status = 'awaiting_clear', bed_clear = 0 WHERE id = ?`)
+			.bind(job.printer_id),
 		db
 			.prepare(
 				`INSERT INTO usage (id, job_id, user_id, printer_id, spool_id, material, grams, seconds, outcome, created_at)
 				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			)
-			.bind(newId("u_"), jobId, job.user_id, job.printer_id, job.spool_id, job.material, grams, usedSeconds, outcome, t),
+			.bind(
+				newId("u_"),
+				jobId,
+				job.user_id,
+				job.printer_id,
+				job.spool_id,
+				job.material,
+				grams,
+				usedSeconds,
+				outcome,
+				t,
+			),
 		eventStmt(
 			db,
 			outcome,
@@ -334,12 +397,26 @@ export async function finishJob(
 	ctx.bg(notifyStudent(ctx.env, jobId, outcome === "done" ? "done" : "failed", ctx.appUrl));
 	// Tell the technicians too so someone can hand the print over or clear the bed.
 	if (outcome === "done")
-		ctx.bg(notifyTechnicians(ctx.env, `Ready to collect: ${job.title}`, jobId, `${printerName ?? "The printer"} finished — the plate can be cleared once it's collected.`));
+		ctx.bg(
+			notifyTechnicians(
+				ctx.env,
+				`Ready to collect: ${job.title}`,
+				jobId,
+				`${printerName ?? "The printer"} finished — the plate can be cleared once it's collected.`,
+			),
+		);
 	if (outcome === "failed") ctx.bg(notifyTechnicians(ctx.env, "A print failed", jobId, reason));
 
 	// Low-stock alert, once when crossing the threshold.
-	const spool = await db.prepare(`SELECT * FROM spools WHERE id = ?`).bind(job.spool_id).first<SpoolRow>();
-	if (spool && spool.remaining_g < spool.low_threshold_g && spool.remaining_g + grams >= spool.low_threshold_g) {
+	const spool = await db
+		.prepare(`SELECT * FROM spools WHERE id = ?`)
+		.bind(job.spool_id)
+		.first<SpoolRow>();
+	if (
+		spool &&
+		spool.remaining_g < spool.low_threshold_g &&
+		spool.remaining_g + grams >= spool.low_threshold_g
+	) {
 		ctx.bg(
 			notifyTechnicians(
 				ctx.env,
@@ -354,7 +431,8 @@ export async function finishJob(
 export async function clearBed(ctx: Ctx, jobId: string, byUserId: string): Promise<boolean> {
 	const db = ctx.env.DB;
 	const job = await db.prepare(`SELECT * FROM jobs WHERE id = ?`).bind(jobId).first<JobRow>();
-	if (!job || !["done", "failed", "cancelled"].includes(job.status) || job.collected_at) return false;
+	if (!job || !["done", "failed", "cancelled"].includes(job.status) || job.collected_at)
+		return false;
 	const t = now();
 	await db.batch([
 		db
@@ -369,17 +447,25 @@ export async function clearBed(ctx: Ctx, jobId: string, byUserId: string): Promi
 				   bed_clear = 1, current_job_id = NULL WHERE id = ? AND current_job_id = ?`,
 			)
 			.bind(job.printer_id, jobId),
-		eventStmt(db, "collected", job.status === "done" ? "Collected; plate cleared." : "Plate cleared.", {
-			jobId,
-			printerId: job.printer_id,
-		}),
+		eventStmt(
+			db,
+			"collected",
+			job.status === "done" ? "Collected; plate cleared." : "Plate cleared.",
+			{
+				jobId,
+				printerId: job.printer_id,
+			},
+		),
 	]);
 	await tick(ctx);
 	return true;
 }
 
 /** Failed or cancelled job goes back in the queue (no second approval; the file hasn't changed). */
-export async function requeue(ctx: Ctx, jobId: string): Promise<"ok" | "invalid" | "plate" | "limit"> {
+export async function requeue(
+	ctx: Ctx,
+	jobId: string,
+): Promise<"ok" | "invalid" | "plate" | "limit"> {
 	const db = ctx.env.DB;
 	const settings = await getSettings(db);
 	const job = await db.prepare(`SELECT * FROM jobs WHERE id = ?`).bind(jobId).first<JobRow>();
@@ -403,14 +489,22 @@ export async function requeue(ctx: Ctx, jobId: string): Promise<"ok" | "invalid"
 		.run();
 	if (!res.meta.changes) {
 		// Owner may be a technician (no limit), or the limit was hit.
-		const owner = await db.prepare(`SELECT role FROM users WHERE id = ?`).bind(job.user_id).first<{ role: string }>();
+		const owner = await db
+			.prepare(`SELECT role FROM users WHERE id = ?`)
+			.bind(job.user_id)
+			.first<{ role: string }>();
 		if (owner?.role === "technician") return "invalid";
 		return "limit";
 	}
 	await db.batch([
-		eventStmt(db, "requeued", `Back in the queue (${settings.requeuePosition === "keep" ? "kept its place" : "at the back"}).`, {
-			jobId,
-		}),
+		eventStmt(
+			db,
+			"requeued",
+			`Back in the queue (${settings.requeuePosition === "keep" ? "kept its place" : "at the back"}).`,
+			{
+				jobId,
+			},
+		),
 	]);
 	await tick(ctx);
 	return "ok";
@@ -420,7 +514,9 @@ export async function requeue(ctx: Ctx, jobId: string): Promise<"ok" | "invalid"
 export async function requestStop(ctx: Ctx, jobId: string, reason: string): Promise<void> {
 	const db = ctx.env.DB;
 	const job = await db
-		.prepare(`SELECT j.*, p.mode AS mode FROM jobs j JOIN printers p ON p.id = j.printer_id WHERE j.id = ?`)
+		.prepare(
+			`SELECT j.*, p.mode AS mode FROM jobs j JOIN printers p ON p.id = j.printer_id WHERE j.id = ?`,
+		)
 		.bind(jobId)
 		.first<JobRow & { mode: string }>();
 	if (!job || job.status !== "printing") return;

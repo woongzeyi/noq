@@ -33,9 +33,30 @@ async function seedDemo(env: Env): Promise<void> {
 		{ id: newId("prn_"), name: "A1 mini #1", model: "A1 mini" },
 	];
 	const spools = [
-		{ material: "PLA", hex: "#FFFFFF", name: "White", g: 1000, left: 612, printer: printers[0]!.id },
-		{ material: "PLA", hex: "#FFFFFF", name: "White", g: 1000, left: 845, printer: printers[1]!.id },
-		{ material: "PLA", hex: "#000000", name: "Black", g: 1000, left: 230, printer: printers[2]!.id },
+		{
+			material: "PLA",
+			hex: "#FFFFFF",
+			name: "White",
+			g: 1000,
+			left: 612,
+			printer: printers[0]!.id,
+		},
+		{
+			material: "PLA",
+			hex: "#FFFFFF",
+			name: "White",
+			g: 1000,
+			left: 845,
+			printer: printers[1]!.id,
+		},
+		{
+			material: "PLA",
+			hex: "#000000",
+			name: "Black",
+			g: 1000,
+			left: 230,
+			printer: printers[2]!.id,
+		},
 		{ material: "PLA", hex: "#000000", name: "Black", g: 1000, left: 1000, printer: null },
 		{ material: "PLA", hex: "#C12E1F", name: "Red", g: 1000, left: 480, printer: null },
 		{ material: "PETG", hex: "#8E9089", name: "Grey", g: 1000, left: 1000, printer: null },
@@ -45,7 +66,9 @@ async function seedDemo(env: Env): Promise<void> {
 	for (const p of printers) {
 		stmts.push(
 			db
-				.prepare(`INSERT INTO printers (id, name, model, mode, status, bed_clear, created_at) VALUES (?, ?, ?, 'simulated', 'idle', 1, ?)`)
+				.prepare(
+					`INSERT INTO printers (id, name, model, mode, status, bed_clear, created_at) VALUES (?, ?, ?, 'simulated', 'idle', 1, ?)`,
+				)
 				.bind(p.id, p.name, p.model, t),
 		);
 	}
@@ -75,7 +98,16 @@ async function seedDemo(env: Env): Promise<void> {
 					`INSERT INTO usage (id, job_id, user_id, printer_id, spool_id, material, grams, seconds, outcome, created_at)
 					 VALUES (?, ?, ?, ?, NULL, 'PLA', ?, ?, ?, ?)`,
 				)
-				.bind(newId("u_"), "demo-history", h.u, printers[h.p]!.id, h.g, h.s, h.o, t - h.d * 86400_000),
+				.bind(
+					newId("u_"),
+					"demo-history",
+					h.u,
+					printers[h.p]!.id,
+					h.g,
+					h.s,
+					h.o,
+					t - h.d * 86400_000,
+				),
 		);
 	}
 	await db.batch(stmts);
