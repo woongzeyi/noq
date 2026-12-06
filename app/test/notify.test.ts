@@ -1,0 +1,135 @@
+// Unit tests for notifications: student emails (AgentMail, or Resend with our own domain) and technician
+// Telegram messages, both carrying the plate preview (docs/PROJECT.md 5.8 and 5.9).
+
+import { env } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import { emailConfigured, notifyApprovalRequest, notifyStudent, sendEmail } from "../src/worker/notify.ts";
+import { PNG, A1_WHITE, client, login, loginByEmail, resetDemo, submitJob } from "./helpers.ts";
+import { outbound, responders } from "./setup.ts";
+
+const msg = { to: "alice@example.com", subject: "Hello", heading: "Hi Alice", lines: ["Line one", "<b>escaped</b>"] };
+const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
+/** The test Worker's env with some settings changed. */
+const withEnv = (changes: Record<string, string | undefined>) => ({ ...env, ...changes }) as unknown as Env;
+
+describe("sendEmail", () => {
+	it("sends through AgentMail from the EMAIL_FROM inbox, with the preview embedded inline", async () => {
+		expect(await sendEmail(env, { ...msg, button: { label: "Open", url: "https://app.test/x" }, preview: PNG })).toBe(true);
+		expect(outbound).toHaveLength(1);
+		const { url, body } = outbound[0]! as { url: string; body: any };
+		expect(url).toBe("https://api.agentmail.to/v0/inboxes/gweetah%40agentmail.to/messages/send");
+		expect(body).toMatchObject({ to: ["alice@example.com"], subject: "Hello" });
+		expect(body.html).toContain('src="cid:plate-preview"');
+		expect(body.html).toContain("&lt;b&gt;escaped&lt;/b&gt;");
+		expect(body.text).toContain("Open: https://app.test/x");
+		expect(body.attachments).toEqual([
+			{ content: b64(PNG), filename: "plate-preview.png", content_type: "image/png", content_id: "plate-preview", content_disposition: "inline" },
+		]);
+	});
+
+	it("leaves out the image and attachment when there is no preview", async () => {
+		await sendEmail(env, msg);
+		const body = outbound[0]!.body as any;
+		expect(body.attachments).toBeUndefined();
+		expect(body.html).not.toContain("cid:plate-preview");
+	});
+
+	it("uses Resend instead when a Resend key is set", async () => {
+		expect(await sendEmail(withEnv({ RESEND_API_KEY: "re_test", EMAIL_FROM: "noreply@example.org" }), { ...msg, preview: PNG })).toBe(true);
+		const { url, body } = outbound[0]! as { url: string; body: any };
+		expect(url).toBe("https://api.resend.com/emails");
+		expect(body.from).toBe("Makerspace Printing <noreply@example.org>");
+		expect(body.attachments[0]).toMatchObject({ content_id: "plate-preview", filename: "plate-preview.png" });
+	});
+
+	it("never emails demo accounts", async () => {
+		expect(await sendEmail(env, { ...msg, to: "student@demo.local" })).toBe(false);
+		expect(outbound).toHaveLength(0);
+	});
+
+	it("only logs when email isn't set up", async () => {
+		const off = withEnv({ AGENTMAIL_API_KEY: undefined });
+		expect(emailConfigured(off)).toBe(false);
+		expect(emailConfigured(withEnv({ EMAIL_FROM: "" }))).toBe(false);
+		expect(emailConfigured(env)).toBe(true);
+		expect(await sendEmail(off, msg)).toBe(false);
+		expect(outbound).toHaveLength(0);
+	});
+
+	it("reports failure when the provider refuses or can't be reached", async () => {
+		responders.set("api.agentmail.to", () => new Response("{}", { status: 403 }));
+		expect(await sendEmail(env, msg)).toBe(false);
+		responders.set("api.agentmail.to", () => {
+			throw new TypeError("network down");
+		});
+		expect(await sendEmail(env, msg)).toBe(false);
+	});
+});
+
+describe("student and technician notifications", () => {
+	beforeEach(async () => {
+		await resetDemo(await login("technician"));
+	});
+
+	it("emails a real student about each step, with the plate preview", async () => {
+		const alice = await loginByEmail("alice@example.com", outbound);
+		const job = await submitJob(alice, A1_WHITE());
+		outbound.length = 0;
+		for (const kind of ["approved", "rejected", "printing", "slot_offered", "done", "failed", "slot_expired"] as const) {
+			await notifyStudent(env, job.id, kind, "https://app.test");
+		}
+		const mails = outbound.map((o) => o.body as any);
+		expect(mails.map((m) => m.subject)).toEqual([
+			"Approved: Test print",
+			"Not approved: Test print",
+			"Printing: Test print",
+			"Your turn: Test print",
+			"Ready to collect: Test print",
+			"Print failed: Test print",
+			"Slot missed: Test print",
+		]);
+		for (const m of mails) {
+			expect(m.to).toEqual(["alice@example.com"]);
+			expect(m.attachments?.[0]?.content_id).toBe("plate-preview");
+			expect(m.text).toContain(`https://app.test/jobs/${job.id}`);
+		}
+	});
+
+	it("sends technicians a Telegram photo with Approve and Reject buttons, and remembers the message", async () => {
+		await env.DB.prepare(`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`).run();
+		const student = await login("student");
+		const job = await submitJob(student, A1_WHITE({ seconds: 7 * 3600 }), { title: "Big & bold" });
+		outbound.length = 0;
+		await notifyApprovalRequest(env, job.id, "https://app.test");
+
+		const photos = outbound.filter((o) => o.url.endsWith("/sendPhoto"));
+		expect(photos).toHaveLength(1);
+		const form = photos[0]!.body as Record<string, unknown>;
+		expect(form.chat_id).toBe("777");
+		expect(form.caption).toContain("<b>Big &amp; bold</b>");
+		expect(form.caption).toContain("⚠️ Long print");
+		expect(form.photo).toBeInstanceOf(File);
+		const keyboard = JSON.parse(form.reply_markup as string).inline_keyboard;
+		expect(keyboard[0]).toEqual([
+			{ text: "✅ Approve", callback_data: `approve:${job.id}` },
+			{ text: "❌ Reject", callback_data: `reject:${job.id}` },
+		]);
+		const row = await env.DB.prepare(`SELECT telegram_messages FROM jobs WHERE id = ?`).bind(job.id).first<{ telegram_messages: string }>();
+		expect(JSON.parse(row!.telegram_messages)).toEqual([{ chatId: "777", messageId: 4242 }]);
+	});
+
+	it("doesn't message technicians who haven't linked Telegram", async () => {
+		await env.DB.prepare(`UPDATE users SET telegram_chat_id = NULL`).run();
+		const job = await submitJob(await login("student"), A1_WHITE());
+		outbound.length = 0;
+		await notifyApprovalRequest(env, job.id, "https://app.test");
+		expect(outbound.filter((o) => o.url.includes("api.telegram.org/bot") && o.url.includes("send"))).toHaveLength(0);
+	});
+
+	it("shows the sign-in link on screen only when the email couldn't be sent (demo mode)", async () => {
+		const anon = client();
+		expect((await anon.post("/auth/request", { email: "bob@example.com" })).data).toEqual({ ok: true });
+		const demo = await anon.post("/auth/request", { email: "student@demo.local" });
+		expect(demo.data.devLink).toMatch(/\/api\/auth\/verify\?token=/);
+	});
+});
