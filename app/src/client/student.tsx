@@ -1,6 +1,6 @@
 // Student side: my prints, new print (drag and drop), print detail.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { JobEvent, JobSummary, Printer, User } from "../shared/types.ts";
 import {
 	ActionButton,
@@ -127,7 +127,8 @@ function PastRow({ job: j, onChange }: { job: JobSummary; onChange: () => void }
 	);
 }
 
-function JobCard({ job: j, onChange }: { job: JobSummary; onChange: () => void }) {	return (
+function JobCard({ job: j, onChange }: { job: JobSummary; onChange: () => void }) {
+	return (
 		<article className="card job-card">
 			<Link to={`/jobs/${j.id}`} className="job-card-preview">
 				<Preview job={j} size="md" />
@@ -147,19 +148,21 @@ function JobCard({ job: j, onChange }: { job: JobSummary; onChange: () => void }
 					{j.printerName && <span>{j.printerName}</span>}
 				</div>
 				<StatusLine job={j} />
-				<OwnerActions job={j} onChange={onChange} />
+				<JobActions job={j} isOwner onChange={onChange} />
 			</div>
 		</article>
 	);
 }
 
 /** One sentence that tells the student what happens next. */
-function StatusLine({ job: j }: { job: JobSummary }) {
+function StatusLine({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boolean }) {
 	switch (j.status) {
 		case "pending_approval":
 			return <p className="status-line">The lab technician will review it soon.</p>;
 		case "queued":
-			return (
+			return j.waitingFor ? (
+				<p className="status-line">On hold: {j.waitingFor}</p>
+			) : (
 				<p className="status-line">
 					{j.queuePosition === 1 ? "Next in line" : `Position ${j.queuePosition} in the queue`}. It
 					starts on the first free printer with {j.material} loaded.
@@ -168,16 +171,18 @@ function StatusLine({ job: j }: { job: JobSummary }) {
 		case "assigned":
 			return (
 				<p className="status-line">
-					{j.printerMode === "tech_manual"
-						? `The technician will start it on ${j.printerName}.`
-						: `Sending to ${j.printerName}…`}
+					{j.printerMode !== "tech_manual"
+						? `Sending to ${j.printerName}…`
+						: isOwner
+							? `The technician will start it on ${j.printerName}.`
+							: `Download the file, start it on ${j.printerName}, then tap "I've started it".`}
 				</p>
 			);
 		case "slot_offered":
 			return (
 				<p className="status-line strong">
-					Go to the lab and start it on {j.printerName} before{" "}
-					{j.slotExpiresAt ? fmtTime(j.slotExpiresAt) : "the slot ends"}.
+					{isOwner ? "Go to the lab and start it" : `${j.ownerName} has a slot to start it`} on{" "}
+					{j.printerName} before {j.slotExpiresAt ? fmtTime(j.slotExpiresAt) : "the slot ends"}.
 				</p>
 			);
 		case "printing": {
@@ -194,7 +199,17 @@ function StatusLine({ job: j }: { job: JobSummary }) {
 		case "done":
 			return (
 				<p className="status-line strong">
-					Finished on {j.printerName}. Please collect it. The next print can't start until you do.
+					{isOwner
+						? `Finished on ${j.printerName}. Please collect it. The next print can't start until you do.`
+						: `Finished on ${j.printerName}. Waiting for ${j.ownerName} to collect it; the next print can't start until the plate is cleared.`}
+				</p>
+			);
+		case "held":
+			return (
+				<p className="status-line strong">
+					{isOwner
+						? "The lab technician took it off the printer and is keeping it for you. Go to the lab and ask for it. If you've already found it, tap Collected."
+						: `Off the printer and waiting at the lab. Mark it handed over when ${j.ownerName} picks it up.`}
 				</p>
 			);
 		case "failed":
@@ -216,14 +231,69 @@ function StatusLine({ job: j }: { job: JobSummary }) {
 	}
 }
 
-function OwnerActions({ job: j, onChange }: { job: JobSummary; onChange: () => void }) {
+/** What the viewer can do with this print. The owner gets everything; a technician viewing someone else's print gets collecting and re-queueing. */
+export function JobActions({
+	job: j,
+	isOwner,
+	isTech = false,
+	onChange,
+}: {
+	job: JobSummary;
+	isOwner: boolean;
+	isTech?: boolean;
+	onChange: () => void;
+}) {
 	const act = (path: string, msg: string, body?: unknown) => async () => {
 		await post(`/jobs/${j.id}/${path}`, body);
 		toast(msg);
 		onChange();
 	};
 	const buttons = [];
-	if (j.status === "slot_offered") {
+	const manual = j.printerMode === "tech_manual" || j.printerMode === "student_self";
+	// Technician on a manual printer: the same controls as on the printer card.
+	if (isTech && !isOwner) {
+		if (j.status === "assigned" && j.printerMode === "tech_manual")
+			buttons.push(
+				<a key="dl" className="btn btn-secondary" href={`/api/jobs/${j.id}/file`}>
+					Download file
+				</a>,
+				<ActionButton key="s" kind="primary" onClick={act("started", "Marked as printing.")}>
+					I've started it
+				</ActionButton>,
+			);
+		if (j.status === "slot_offered")
+			buttons.push(
+				<ActionButton key="s" onClick={act("started", "Marked as printing.")}>
+					Mark started
+				</ActionButton>,
+			);
+		if (j.status === "printing" && manual)
+			buttons.push(
+				<ActionButton key="d" kind="primary" onClick={act("done", "Marked as finished.")}>
+					Finished
+				</ActionButton>,
+			);
+		if (j.status === "printing")
+			buttons.push(
+				<ActionButton
+					key="f"
+					kind="ghost"
+					onClick={async () => {
+						const reason = window.prompt("Why is it stopping? (e.g. spaghetti, warping)", "");
+						if (reason === null) return;
+						if (!manual) return act("failed", "Stopping the print.", { reason })();
+						// Manual printers don't report progress, so ask: the filament used is worked out from it.
+						const pct = window.prompt("Roughly how far did it get? (0 to 100%)", "50");
+						if (pct === null) return;
+						const progress = Math.max(0, Math.min(100, Number(pct) || 0)) / 100;
+						await act("failed", "Marked as failed.", { reason, progress })();
+					}}
+				>
+					{manual ? "Failed" : "Stop print"}
+				</ActionButton>,
+			);
+	}
+	if (isOwner && j.status === "slot_offered") {
 		buttons.push(
 			<ActionButton key="s" kind="primary" onClick={act("started", "Marked as started.")}>
 				I've started it
@@ -236,7 +306,7 @@ function OwnerActions({ job: j, onChange }: { job: JobSummary; onChange: () => v
 			</a>,
 		);
 	}
-	if (j.status === "printing" && j.printerMode === "student_self") {
+	if (isOwner && j.status === "printing" && j.printerMode === "student_self") {
 		buttons.push(
 			<ActionButton key="d" kind="primary" onClick={act("done", "Marked as finished.")}>
 				It's finished
@@ -257,23 +327,51 @@ function OwnerActions({ job: j, onChange }: { job: JobSummary; onChange: () => v
 	const onPlate =
 		j.status === "done" ||
 		((j.status === "failed" || j.status === "cancelled") && j.gramsUsed !== null && !j.collectedAt);
-	if (onPlate)
+	if (onPlate && j.status === "done" && !isOwner)
+		buttons.push(
+			<ActionButton
+				key="h"
+				kind="primary"
+				onClick={act("collect", "Marked as handed over.", { handedOver: true })}
+			>
+				Handed to student
+			</ActionButton>,
+			<ActionButton
+				key="c"
+				onClick={act("collect", `Printer freed. ${j.ownerName} gets an email to pick it up.`)}
+			>
+				Took it off the plate
+			</ActionButton>,
+		);
+	else if (onPlate)
 		buttons.push(
 			<ActionButton
 				key="c"
 				kind="primary"
 				onClick={act("collect", j.status === "done" ? "Collected. Enjoy!" : "Plate cleared.")}
 			>
-				{j.status === "done" ? "Collected" : "I've cleared the plate"}
+				{j.status === "done" ? "Collected" : isOwner ? "I've cleared the plate" : "Plate cleared"}
+			</ActionButton>,
+		);
+	if (isOwner && j.status === "held")
+		buttons.push(
+			<ActionButton key="c" kind="primary" onClick={act("collect", "Collected. Enjoy!")}>
+				Collected
+			</ActionButton>,
+		);
+	if (!isOwner && j.status === "held")
+		buttons.push(
+			<ActionButton key="h" kind="primary" onClick={act("handover", "Marked as handed over.")}>
+				Handed to student
 			</ActionButton>,
 		);
 	if ((j.status === "failed" || (j.status === "cancelled" && j.attempts > 0)) && !onPlate)
 		buttons.push(
-			<ActionButton key="r" onClick={act("requeue", "Back in the queue.")}>
+			<ActionButton key="r" onClick={act("requeue", "Sent to print again.")}>
 				Print again
 			</ActionButton>,
 		);
-	if (["pending_approval", "queued"].includes(j.status))
+	if (isOwner && ["pending_approval", "queued"].includes(j.status))
 		buttons.push(
 			<ActionButton
 				key="x"
@@ -297,6 +395,37 @@ export function NewPrint({ demo }: { demo: boolean }) {
 	const [title, setTitle] = useState("");
 	const [note, setNote] = useState("");
 	const input = useRef<HTMLInputElement>(null);
+
+	// The rule check shows at once; ILMU's version arrives a few seconds later. Check back until it does.
+	const pendingId = draft?.ai?.pending ? draft.id : null;
+	useEffect(() => {
+		if (!pendingId) return;
+		let stop = false;
+		const started = Date.now();
+		const poll = async () => {
+			while (!stop && Date.now() - started < 45_000) {
+				await new Promise((r) => setTimeout(r, 1500));
+				if (stop) return;
+				const { job } = await api<{ job: JobSummary }>(`/jobs/${pendingId}`).catch(() => ({
+					job: null,
+				}));
+				if (stop || !job) continue;
+				if (!job.ai?.pending) {
+					setDraft((d) => (d && d.id === job.id ? { ...d, ai: job.ai } : d));
+					return;
+				}
+			}
+			// Gave up waiting: keep the rule check and stop the spinner.
+			if (!stop)
+				setDraft((d) =>
+					d && d.id === pendingId && d.ai ? { ...d, ai: { ...d.ai, pending: false } } : d,
+				);
+		};
+		void poll();
+		return () => {
+			stop = true;
+		};
+	}, [pendingId]);
 
 	const upload = async (file: File) => {
 		setError(null);
@@ -351,8 +480,14 @@ export function NewPrint({ demo }: { demo: boolean }) {
 					</dl>
 					{draft.ai && (
 						<div className={`ai-box ${draft.ai.warnings.length ? "tone-warn" : "tone-good"}`}>
-							<div className="ai-head">
+							<div className="ai-head" aria-live="polite">
 								Pre-print check{draft.ai.source === "ilmu" ? " (AI)" : ""}
+								{draft.ai.pending && (
+									<span className="ai-pending">
+										<span className="spinner" aria-hidden="true" />
+										AI check running…
+									</span>
+								)}
 							</div>
 							<p>{draft.ai.summary}</p>
 							{draft.ai.warnings.length > 0 && (
@@ -364,7 +499,7 @@ export function NewPrint({ demo }: { demo: boolean }) {
 							)}
 							{draft.ai.warnings.length > 0 && (
 								<p className="small muted">
-									You can still submit. The technician will see these notes too.
+									You can still submit. The lab technician checks every print before it starts.
 								</p>
 							)}
 						</div>
@@ -506,8 +641,15 @@ export function JobDetail({ id, user }: { id: string; user: User }) {
 			</header>
 			<div className="card review">
 				<Preview job={j} size="lg" />
-				<StatusLine job={j} />
-				{isOwner && <OwnerActions job={j} onChange={reload} />}
+				<StatusLine job={j} isOwner={isOwner} />
+				{(isOwner || user.role === "technician") && (
+					<JobActions
+						job={j}
+						isOwner={isOwner}
+						isTech={user.role === "technician"}
+						onChange={reload}
+					/>
+				)}
 				<dl className="facts">
 					<div>
 						<dt>Print time</dt>
