@@ -1,0 +1,241 @@
+// Integration tests for the job lifecycle through the API (docs/PROJECT.md 5.1, 5.5 to 5.7):
+// upload, submit, approve or reject, print, collect, filament, limits, failures and re-queue, ordering.
+
+import { env } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+	A1_WHITE,
+	MINI_BLACK,
+	type Client,
+	client,
+	fastForward,
+	getJob,
+	login,
+	make3mf,
+	onlyPrinters,
+	printerByName,
+	resetDemo,
+	setAllPrinters,
+	submitJob,
+} from "./helpers.ts";
+
+let tech: Client, alice: Client, bob: Client;
+
+beforeEach(async () => {
+	tech = await login("technician");
+	await resetDemo(tech, { maxQueuedPerUser: 2, maxPrintingPerUser: 1 });
+	alice = await login("student");
+	bob = await login("student2");
+});
+
+describe("upload", () => {
+	it("parses the file, stores the preview and runs the pre-print check; drafts stay private", async () => {
+		const up = await alice.upload(A1_WHITE({ seconds: 4500, grams: 18.4, object: "Phone stand" }), "phone.gcode.3mf");
+		expect(up.status).toBe(200);
+		expect(up.data.job).toMatchObject({
+			status: "draft",
+			title: "Phone stand",
+			estSeconds: 4500,
+			estGrams: 18.4,
+			material: "PLA",
+			printerModel: "A1",
+			hasPreview: true,
+			ai: { source: "ilmu" },
+		});
+		const id = up.data.job.id;
+		const preview = await alice.raw(`/api/jobs/${id}/preview`);
+		expect(preview.status).toBe(200);
+		expect(preview.headers.get("content-type")).toBe("image/png");
+		expect((await alice.get("/jobs")).data.jobs).toEqual([]);
+	});
+
+	it("turns away files that aren't sliced .3mf files", async () => {
+		expect((await alice.upload(make3mf({ sliced: false }))).status).toBe(422);
+		expect((await alice.upload(new TextEncoder().encode("not a zip"))).status).toBe(400);
+		expect((await alice.upload(A1_WHITE(), "model.stl")).status).toBe(400);
+	});
+
+	it("needs a signed-in user who has confirmed their name", async () => {
+		expect((await client().upload(A1_WHITE())).status).toBe(401);
+		const fresh = client();
+		await fresh.post("/auth/demo", { as: "student" });
+		await env.DB.prepare(`UPDATE users SET name_set = 0 WHERE email = 'student@demo.local'`).run();
+		expect((await fresh.upload(A1_WHITE())).status).toBe(403);
+	});
+});
+
+describe("approval", () => {
+	it("goes to the technician, who approves it; it starts on a free matching printer", async () => {
+		const job = await submitJob(alice, A1_WHITE(), { title: "My stand" });
+		expect(job.status).toBe("pending_approval");
+		expect((await alice.post(`/jobs/${job.id}/submit`)).status).toBe(409);
+		const pending = (await tech.get("/jobs?scope=all&status=pending_approval")).data.jobs;
+		expect(pending.map((j: { id: string }) => j.id)).toEqual([job.id]);
+
+		expect((await alice.post(`/jobs/${job.id}/approve`)).status).toBe(403);
+		expect((await tech.post(`/jobs/${job.id}/approve`)).status).toBe(200);
+		expect((await tech.post(`/jobs/${job.id}/approve`)).status).toBe(409);
+		const after = await getJob(alice, job.id);
+		expect(after.status).toBe("printing");
+		expect(after.printerName).toMatch(/^A1 #/);
+	});
+
+	it("can be rejected with a reason, which the student sees with the technician's name", async () => {
+		const job = await submitJob(alice, A1_WHITE());
+		expect((await tech.post(`/jobs/${job.id}/reject`, { reason: "Too big" })).status).toBe(200);
+		expect(await getJob(alice, job.id)).toMatchObject({ status: "rejected", rejectReason: "Too big", rejectedBy: "Demo Technician" });
+	});
+
+	it("keeps other students out of a job, its preview and its file", async () => {
+		const job = await submitJob(alice, A1_WHITE());
+		expect((await bob.get(`/jobs/${job.id}`)).status).toBe(404);
+		expect((await bob.raw(`/api/jobs/${job.id}/preview`)).status).toBe(404);
+		expect((await bob.raw(`/api/jobs/${job.id}/file`)).status).toBe(404);
+		expect((await bob.post(`/jobs/${job.id}/cancel`)).status).toBe(404);
+		expect((await tech.raw(`/api/jobs/${job.id}/file`)).status).toBe(200);
+	});
+});
+
+describe("printing, collection and filament", () => {
+	it("deducts the estimated grams when a print finishes, then waits for the plate to be cleared", async () => {
+		const job = await submitJob(alice, A1_WHITE({ grams: 25 }), { approveWith: tech });
+		const before = (await printerByName(tech, job.printerName!)).spool!.remainingGrams;
+
+		await fastForward(job.id);
+		const done = await getJob(alice, job.id);
+		expect(done).toMatchObject({ status: "done", gramsUsed: 25, progress: 1 });
+		const printer = await printerByName(tech, job.printerName!);
+		expect(printer.spool!.remainingGrams).toBeCloseTo(before - 25);
+		expect(printer).toMatchObject({ status: "awaiting_clear", bedClear: false });
+
+		expect((await bob.post(`/jobs/${job.id}/collect`)).status).toBe(403);
+		expect((await alice.post(`/jobs/${job.id}/collect`)).status).toBe(200);
+		expect((await getJob(alice, job.id)).status).toBe("collected");
+		expect(await printerByName(tech, job.printerName!)).toMatchObject({ status: "idle", bedClear: true });
+		expect((await alice.post(`/jobs/${job.id}/collect`)).status).toBe(409);
+	});
+
+	it("records each print in the usage history and the CSV export", async () => {
+		const job = await submitJob(alice, A1_WHITE({ grams: 12 }), { approveWith: tech, title: "Bracket" });
+		await fastForward(job.id);
+		await getJob(alice, job.id);
+		const stats = (await tech.get("/stats")).data.stats;
+		expect(stats.recent[0]).toMatchObject({ title: "Bracket", ownerName: "Demo Student", grams: 12, outcome: "done" });
+		expect(stats.perUser30d.find((u: { name: string }) => u.name === "Demo Student").grams).toBeGreaterThanOrEqual(12);
+		const csv = await (await tech.raw("/api/usage.csv")).text();
+		expect(csv.split("\n")[0]).toBe("date,student,email,print,printer,material,colour,grams,print_minutes,outcome");
+		expect(csv).toContain('"Bracket"');
+		expect((await alice.raw("/api/usage.csv")).status).toBe(403);
+	});
+
+	it("lets the technician clear the plate from the printer card", async () => {
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await fastForward(job.id);
+		await getJob(alice, job.id);
+		const printer = await printerByName(tech, job.printerName!);
+		expect((await tech.post(`/printers/${printer.id}/clear-bed`)).status).toBe(200);
+		expect((await getJob(alice, job.id)).status).toBe("collected");
+	});
+
+	it("warns technicians on Telegram when a spool drops below its warning level", async () => {
+		await env.DB.prepare(`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`).run();
+		await onlyPrinters(tech, ["A1 mini #1"]); // black PLA, 230 g left, warning at 100 g
+		const job = await submitJob(alice, MINI_BLACK({ grams: 150 }), { approveWith: tech });
+		const { outbound } = await import("./setup.ts");
+		outbound.length = 0;
+		await fastForward(job.id);
+		await getJob(alice, job.id);
+		await expect.poll(() => outbound.map((o) => (o.body as { text?: string } | null)?.text ?? "")).toContainEqual(
+			expect.stringContaining("Low filament: Black PLA has 80 g left"),
+		);
+		await env.DB.prepare(`UPDATE users SET telegram_chat_id = NULL`).run();
+	});
+});
+
+describe("limits and queue order", () => {
+	it("limits how many prints a student can have waiting", async () => {
+		await submitJob(alice, A1_WHITE());
+		await submitJob(alice, A1_WHITE());
+		const up = await alice.upload(A1_WHITE());
+		const third = await alice.post(`/jobs/${up.data.job.id}/submit`);
+		expect(third.status).toBe(429);
+		expect(third.data.error).toMatch(/limit is 2/);
+	});
+
+	it("limits how many prints a student can have on printers at once", async () => {
+		const a = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		const b = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		expect(a.status).toBe("printing");
+		expect(b).toMatchObject({ status: "queued", queuePosition: 1 });
+		// Another student isn't held back by Alice's limit.
+		expect((await submitJob(bob, A1_WHITE(), { approveWith: tech })).status).toBe("printing");
+		await fastForward(a.id);
+		await getJob(alice, a.id);
+		await alice.post(`/jobs/${a.id}/collect`);
+		expect((await getJob(alice, b.id)).status).toBe("printing");
+	});
+
+	it("serves the queue first come, first served, and lets the technician reorder it", async () => {
+		await setAllPrinters(tech, { offline: true });
+		const first = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		const second = await submitJob(bob, A1_WHITE(), { approveWith: tech });
+		const order = async () =>
+			(await tech.get("/jobs?scope=all&status=queued")).data.jobs.map((j: { id: string }) => j.id);
+		expect(await order()).toEqual([first.id, second.id]);
+
+		await tech.post(`/jobs/${second.id}/priority`, { action: "top" });
+		expect(await order()).toEqual([second.id, first.id]);
+		await tech.post(`/jobs/${second.id}/priority`, { action: "down" });
+		expect(await order()).toEqual([first.id, second.id]);
+		await tech.post(`/jobs/${second.id}/priority`, { action: "up" });
+		expect(await order()).toEqual([second.id, first.id]);
+		expect((await alice.post(`/jobs/${first.id}/priority`, { action: "top" })).status).toBe(403);
+
+		// The job at the front gets the first free printer.
+		await onlyPrinters(tech, ["A1 #1"]);
+		expect((await getJob(tech, second.id)).status).toBe("printing");
+		expect((await getJob(tech, first.id)).status).toBe("queued");
+	});
+
+	it("lets a student withdraw a print that hasn't started, but not one that's printing", async () => {
+		const waiting = await submitJob(alice, A1_WHITE());
+		expect((await alice.post(`/jobs/${waiting.id}/cancel`)).status).toBe(200);
+		expect((await getJob(alice, waiting.id)).status).toBe("cancelled");
+
+		const printing = await submitJob(bob, A1_WHITE(), { approveWith: tech });
+		expect((await bob.post(`/jobs/${printing.id}/cancel`)).status).toBe(403);
+	});
+});
+
+describe("failures and re-queue", () => {
+	it("charges filament for the part that printed when the technician stops a print", async () => {
+		const job = await submitJob(alice, A1_WHITE({ grams: 40 }), { approveWith: tech });
+		await fastForward(job.id, 0.5);
+		await getJob(alice, job.id); // tick: progress about 50%
+		expect((await tech.post(`/jobs/${job.id}/failed`, { reason: "Spaghetti" })).status).toBe(200);
+		const stopped = await getJob(alice, job.id);
+		expect(stopped.status).toBe("cancelled");
+		expect(stopped.failureReason).toBe("Spaghetti");
+		expect(stopped.gramsUsed).toBeGreaterThan(15);
+		expect(stopped.gramsUsed).toBeLessThan(25);
+	});
+
+	it("re-queues a failed print without a second approval, once the plate is cleared", async () => {
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await tech.post(`/jobs/${job.id}/failed`, { reason: "Warped" });
+		const blocked = await alice.post(`/jobs/${job.id}/requeue`);
+		expect(blocked.status).toBe(409);
+		expect(blocked.data.error).toMatch(/Clear the failed print off the plate/);
+		expect((await alice.post(`/jobs/${job.id}/collect`)).status).toBe(200);
+		expect((await alice.post(`/jobs/${job.id}/requeue`)).status).toBe(200);
+		const again = await getJob(alice, job.id);
+		expect(again.status).toBe("printing");
+		expect(again.attempts).toBe(2);
+	});
+
+	it("doesn't re-queue a print that was never approved", async () => {
+		const job = await submitJob(alice, A1_WHITE());
+		await alice.post(`/jobs/${job.id}/cancel`);
+		expect((await alice.post(`/jobs/${job.id}/requeue`)).status).toBe(409);
+	});
+});

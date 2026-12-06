@@ -1,0 +1,266 @@
+// Integration tests for the scheduler and the four printer modes (docs/PROJECT.md 5.3 to 5.6).
+
+import { SELF, env } from "cloudflare:test";
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+	A1_WHITE,
+	MINI_BLACK,
+	type Client,
+	expireSlot,
+	getJob,
+	login,
+	make3mf,
+	onlyPrinters,
+	printerByName,
+	resetDemo,
+	spools,
+	submitJob,
+} from "./helpers.ts";
+
+let tech: Client, alice: Client, bob: Client;
+
+beforeEach(async () => {
+	tech = await login("technician");
+	await resetDemo(tech, { maxQueuedPerUser: 5, maxPrintingPerUser: 3 });
+	alice = await login("student");
+	bob = await login("student2");
+});
+
+describe("matching a job to a printer", () => {
+	it("only uses a printer of the model the file was sliced for", async () => {
+		const mini = await submitJob(alice, MINI_BLACK(), { approveWith: tech });
+		expect(mini.printerName).toBe("A1 mini #1");
+	});
+
+	it("needs the right material and, by default, a close colour", async () => {
+		const red = await submitJob(alice, A1_WHITE({ color: "#C12E1F" }), { approveWith: tech });
+		expect(red.status).toBe("queued"); // both A1s have white loaded
+		const nearWhite = await submitJob(alice, A1_WHITE({ color: "#F5F5F0" }), { approveWith: tech });
+		expect(nearWhite.status).toBe("printing");
+		const petg = await submitJob(alice, A1_WHITE({ material: "PETG" }), { approveWith: tech });
+		expect(petg.status).toBe("queued");
+	});
+
+	it("ignores colour when the technician chooses material-only matching", async () => {
+		await tech.put("/settings", { colorMatch: "material_only" });
+		expect((await submitJob(alice, A1_WHITE({ color: "#C12E1F" }), { approveWith: tech })).status).toBe("printing");
+	});
+
+	it("holds a job back when the loaded spool hasn't enough filament", async () => {
+		const job = await submitJob(alice, MINI_BLACK({ grams: 300 }), { approveWith: tech }); // 230 g left
+		expect(job.status).toBe("queued");
+		const black = (await spools(tech)).find((s) => s.colorName === "Black" && s.printerId)!;
+		await tech.patch(`/spools/${black.id}`, { remainingGrams: 900 });
+		expect((await getJob(alice, job.id)).status).toBe("printing");
+	});
+
+	it("starts a held job once the right spool is loaded", async () => {
+		const job = await submitJob(alice, A1_WHITE({ material: "PETG", color: "#8E9089" }), { approveWith: tech });
+		expect(job.status).toBe("queued");
+		const grey = (await spools(tech)).find((s) => s.material === "PETG")!;
+		const a1 = await printerByName(tech, "A1 #1");
+		expect((await tech.post(`/printers/${a1.id}/spool`, { spoolId: grey.id })).status).toBe(200);
+		expect(await getJob(alice, job.id)).toMatchObject({ status: "printing", printerName: "A1 #1" });
+	});
+
+	it("evens out use: picks the matching printer with the fewest print-hours this week", async () => {
+		// Seeded history: A1 #1 has about 4.9 h this week, A1 #2 about 2.3 h.
+		const first = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		expect(first.printerName).toBe("A1 #2");
+		// The busier printer is still used rather than left idle.
+		const second = await submitJob(bob, A1_WHITE(), { approveWith: tech });
+		expect(second.printerName).toBe("A1 #1");
+	});
+
+	it("doesn't start a job that wouldn't finish before closing time", async () => {
+		const myt = new Date(Date.now() + 8 * 3600_000);
+		const hh = (h: number) => `${String(((h % 24) + 24) % 24).padStart(2, "0")}:00`;
+		const hour = myt.getUTCHours();
+		// Open now, closing in about an hour (skips the test in the last hour before midnight, Malaysia time).
+		if (hour >= 22) return;
+		await tech.put("/settings", { openingHours: { enabled: true, open: hh(hour), close: hh(hour + 2) } });
+		const long = await submitJob(alice, A1_WHITE({ seconds: 3 * 3600 }), { approveWith: tech });
+		expect(long.status).toBe("queued");
+		const short = await submitJob(bob, A1_WHITE({ seconds: 600 }), { approveWith: tech });
+		expect(short.status).toBe("printing");
+		await tech.put("/settings", { openingHours: { enabled: false, open: "08:00", close: "18:00" } });
+		expect((await getJob(alice, long.id)).status).toBe("printing");
+	});
+
+	it("doesn't use printers taken out of rotation", async () => {
+		await onlyPrinters(tech, ["A1 mini #1"]);
+		expect((await submitJob(alice, A1_WHITE(), { approveWith: tech })).status).toBe("queued");
+	});
+});
+
+describe("technician-prints mode", () => {
+	beforeEach(async () => {
+		await onlyPrinters(tech, ["A1 #1"], "tech_manual");
+	});
+
+	it("waits for the technician to start it, then to finish it", async () => {
+		const job = await submitJob(alice, A1_WHITE({ grams: 20 }), { approveWith: tech });
+		expect(job).toMatchObject({ status: "assigned", printerName: "A1 #1", printerMode: "tech_manual" });
+		expect((await alice.post(`/jobs/${job.id}/started`)).status).toBe(403);
+		expect((await tech.post(`/jobs/${job.id}/started`)).status).toBe(200);
+		expect((await getJob(alice, job.id)).status).toBe("printing");
+		expect((await alice.post(`/jobs/${job.id}/done`)).status).toBe(403);
+		expect((await tech.post(`/jobs/${job.id}/done`)).status).toBe(200);
+		expect(await getJob(alice, job.id)).toMatchObject({ status: "done", gramsUsed: 20 });
+	});
+
+	it("charges the share of filament the technician says printed when it fails", async () => {
+		const job = await submitJob(alice, A1_WHITE({ grams: 20 }), { approveWith: tech });
+		await tech.post(`/jobs/${job.id}/started`);
+		expect((await tech.post(`/jobs/${job.id}/failed`, { progress: 0.25, reason: "Warped" })).status).toBe(200);
+		expect(await getJob(alice, job.id)).toMatchObject({ status: "failed", gramsUsed: 5, failureReason: "Warped" });
+	});
+
+	it("can't switch mode while a job is on the printer", async () => {
+		await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		const a1 = await printerByName(tech, "A1 #1");
+		expect((await tech.patch(`/printers/${a1.id}`, { mode: "simulated" })).status).toBe(409);
+	});
+});
+
+describe("students-print mode", () => {
+	beforeEach(async () => {
+		await onlyPrinters(tech, ["A1 #1"], "student_self");
+		await tech.put("/settings", { slotWindowMinutes: 30 });
+	});
+
+	it("offers the student a slot; they start it, finish it and collect it", async () => {
+		const job = await submitJob(alice, A1_WHITE({ grams: 20 }), { approveWith: tech });
+		expect(job.status).toBe("slot_offered");
+		expect(job.slotExpiresAt! - Date.now()).toBeGreaterThan(29 * 60_000);
+		expect((await alice.raw(`/api/jobs/${job.id}/file`)).status).toBe(200);
+		expect((await bob.post(`/jobs/${job.id}/started`)).status).toBe(403);
+		expect((await alice.post(`/jobs/${job.id}/started`)).status).toBe(200);
+		expect((await alice.post(`/jobs/${job.id}/done`)).status).toBe(200);
+		expect(await getJob(alice, job.id)).toMatchObject({ status: "done", gramsUsed: 20 });
+		expect((await alice.post(`/jobs/${job.id}/collect`)).status).toBe(200);
+	});
+
+	it("records the rough progress the student gives when it fails", async () => {
+		const job = await submitJob(alice, A1_WHITE({ grams: 20 }), { approveWith: tech });
+		await alice.post(`/jobs/${job.id}/started`);
+		await alice.post(`/jobs/${job.id}/failed`, { progress: 0.5 });
+		expect(await getJob(alice, job.id)).toMatchObject({ status: "failed", gramsUsed: 10 });
+	});
+
+	it("gives a missed slot to the next person and sends the latecomer to the back", async () => {
+		const late = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		const next = await submitJob(bob, A1_WHITE(), { approveWith: tech });
+		expect(late.status).toBe("slot_offered");
+		expect(next.status).toBe("queued");
+
+		await expireSlot(late.id);
+		expect((await getJob(bob, next.id)).status).toBe("slot_offered");
+		expect(await getJob(alice, late.id)).toMatchObject({ status: "queued", queuePosition: 1 });
+	});
+
+	it("lets the student give a slot back", async () => {
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		const other = await submitJob(bob, A1_WHITE(), { approveWith: tech });
+		expect((await alice.post(`/jobs/${job.id}/decline-slot`)).status).toBe(200);
+		expect((await getJob(bob, other.id)).status).toBe("slot_offered");
+		expect((await getJob(alice, job.id)).status).toBe("queued");
+		expect((await bob.post(`/jobs/${job.id}/decline-slot`)).status).toBe(409);
+	});
+});
+
+describe("automatic mode (bridge)", () => {
+	let token: string, printerId: string;
+	const bridge = async (path: string, body: unknown, auth = token) => {
+		const r = await SELF.fetch(`https://app.test/api/bridge${path}`, {
+			method: "POST",
+			headers: { authorization: `Bearer ${auth}`, "content-type": "application/json" },
+			body: JSON.stringify(body),
+		});
+		return { status: r.status, data: (await r.json()) as any };
+	};
+
+	beforeEach(async () => {
+		await onlyPrinters(tech, ["A1 #1"], "auto");
+		printerId = (await printerByName(tech, "A1 #1")).id;
+		const created = await tech.post("/bridges", { name: "Lab laptop" });
+		token = created.data.token;
+		expect(token).toMatch(/^bridge_/);
+	});
+
+	it("turns away a bridge with an unknown token", async () => {
+		expect((await bridge("/poll", { printers: [printerId] }, "bridge_wrong")).status).toBe(401);
+	});
+
+	it("only dispatches to a printer whose bridge has checked in recently", async () => {
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		expect(job.status).toBe("queued");
+		await bridge("/poll", { printers: [printerId] });
+		expect((await getJob(alice, job.id)).status).toBe("assigned");
+	});
+
+	it("sends the file, follows the printer's progress and finishes the job", async () => {
+		await bridge("/poll", { printers: [printerId] });
+		const job = await submitJob(alice, A1_WHITE({ grams: 20 }), { approveWith: tech });
+		expect(job.status).toBe("assigned");
+
+		const { data } = await bridge("/poll", { printers: [printerId] });
+		const start = data.commands.find((c: { type: string }) => c.type === "start");
+		expect(start).toMatchObject({ jobId: job.id, printerId, plateIndex: 1 });
+		const file = await SELF.fetch(`https://app.test/api/bridge/jobs/${job.id}/file`, { headers: { authorization: `Bearer ${token}` } });
+		expect(file.status).toBe(200);
+		expect((await bridge(`/commands/${start.id}/result`, { ok: true })).status).toBe(200);
+
+		await bridge("/status", { printerId, jobId: job.id, state: "RUNNING", progress: 40 });
+		expect(await getJob(alice, job.id)).toMatchObject({ status: "printing", progress: 0.4 });
+		await bridge("/status", { printerId, jobId: job.id, state: "FINISH", progress: 100 });
+		expect(await getJob(alice, job.id)).toMatchObject({ status: "done", gramsUsed: 20 });
+	});
+
+	it("records a failure the printer reports, charging filament for the progress made", async () => {
+		await bridge("/poll", { printers: [printerId] });
+		const job = await submitJob(alice, A1_WHITE({ grams: 20 }), { approveWith: tech });
+		await bridge("/status", { printerId, jobId: job.id, state: "RUNNING", progress: 30 });
+		await bridge("/status", { printerId, jobId: job.id, state: "FAILED", progress: 30, error: "Nozzle clog" });
+		expect(await getJob(alice, job.id)).toMatchObject({ status: "failed", gramsUsed: 6, failureReason: "Nozzle clog" });
+	});
+
+	it("puts the job back and takes the printer offline when the bridge can't start it", async () => {
+		await bridge("/poll", { printers: [printerId] });
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		const { data } = await bridge("/poll", { printers: [printerId] });
+		const start = data.commands.find((c: { type: string }) => c.type === "start");
+		await bridge(`/commands/${start.id}/result`, { ok: false, error: "printer is busy (RUNNING)" });
+		expect((await getJob(alice, job.id)).status).toBe("queued");
+		expect((await printerByName(tech, "A1 #1")).status).toBe("offline");
+	});
+
+	it("sends a stop command when the technician stops an automatic print", async () => {
+		await bridge("/poll", { printers: [printerId] });
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await bridge("/status", { printerId, jobId: job.id, state: "RUNNING", progress: 10 });
+		await tech.post(`/jobs/${job.id}/failed`, { reason: "Stopped" });
+		const { data } = await bridge("/poll", { printers: [printerId] });
+		expect(data.commands.map((c: { type: string }) => c.type)).toContain("stop");
+		expect((await getJob(alice, job.id)).status).toBe("cancelled");
+	});
+});
+
+describe("simulated mode and the clock", () => {
+	it("advances simulated prints when the scheduled tick runs", async () => {
+		const job = await submitJob(alice, A1_WHITE({ seconds: 600 }), { approveWith: tech });
+		await env.DB.prepare(`UPDATE jobs SET started_at = ? WHERE id = ?`).bind(Date.now() - 20_000, job.id).run();
+		const worker = (await import("../src/worker/index.ts")).default;
+		const { createExecutionContext, createScheduledController, waitOnExecutionContext } = await import("cloudflare:test");
+		const ctx = createExecutionContext();
+		await worker.scheduled(createScheduledController(), env, ctx);
+		await waitOnExecutionContext(ctx);
+		const row = await env.DB.prepare(`SELECT status FROM jobs WHERE id = ?`).bind(job.id).first<{ status: string }>();
+		expect(row!.status).toBe("done");
+	});
+
+	it("keeps a job sliced for a printer model the lab doesn't have in the queue", async () => {
+		const job = await submitJob(alice, make3mf({ model: "C12" }), { approveWith: tech });
+		expect(job.status).toBe("queued");
+	});
+});

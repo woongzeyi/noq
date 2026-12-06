@@ -44,4 +44,4 @@ Tick items off here as they're done.
 
 - **Student emails** go through AgentMail's free plan (100 a day, with an AgentMail footer). So far only the `feature-completion` branch site has the key; the live site and staging need `AGENTMAIL_API_KEY` set ([README → Configuration](README.md#configuration)).
 - **The bridge** has never run against a real printer.
-- **There are no automated tests.** Everything was checked by hand.
+- **Automated tests** cover the API, scheduler, file parsing, emails and Telegram (`cd app && npm test`, see [app/test/README.md](app/test/README.md)). The React screens are still checked by hand.

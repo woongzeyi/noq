@@ -27,6 +27,7 @@ Telegram and the ILMU check are off locally; each switches on only where its sec
 Useful checks:
 
 ```sh
+npm test                                   # unit and integration tests (see app/test/README.md)
 npx tsc -p tsconfig.json --noEmit          # Worker types
 npx tsc -p tsconfig.client.json --noEmit   # React types
 npx cf build                               # production build
