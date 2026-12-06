@@ -20,6 +20,7 @@ import { bridge } from "./routes/bridge.ts";
 import { jobs } from "./routes/jobs.ts";
 import { tg } from "./routes/telegram.ts";
 import { tick } from "./scheduler.ts";
+import { ensureTelegramWebhook } from "./telegram-webhook.ts";
 
 const app = new Hono<AppEnv>().basePath("/api");
 
@@ -40,6 +41,9 @@ app.use(async (c, next) => {
 		)
 			.bind(appUrl)
 			.run(),
+	);
+	c.executionCtx.waitUntil(
+		ensureTelegramWebhook(c.env).catch((e) => console.error("telegram webhook", e)),
 	);
 	// Only the live site has a Cron Trigger. Staging and branch sites run the scheduler from requests, at most once a minute.
 	if (c.env.SITE !== "live") c.executionCtx.waitUntil(requestTick(c.env, appUrl, c.executionCtx));
@@ -158,6 +162,7 @@ export default {
 	fetch: app.fetch,
 	async scheduled(_event, env, ctx) {
 		await ensureSchema(env.DB);
+		ctx.waitUntil(ensureTelegramWebhook(env).catch((e) => console.error("telegram webhook", e)));
 		const row = await env.DB.prepare(`SELECT value FROM meta WHERE key = 'app_url'`).first<{
 			value: string;
 		}>();
