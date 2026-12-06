@@ -18,18 +18,16 @@ export function App() {
 	}, []);
 
 	if (user === undefined || !config) return <div className="boot" />;
-	const launcher = config.demo && <DemoLauncher user={user} onSwitch={loadMe} />;
 	if (!user) return (
 		<>
 			<Login config={config} onLogin={loadMe} />
-			{launcher}
+			{config.demo && <DemoLauncher onSignIn={loadMe} />}
 			<Toasts />
 		</>
 	);
 	if (!user.nameSet) return (
 		<>
 			<NameGate user={user} onDone={loadMe} />
-			{launcher}
 			<Toasts />
 		</>
 	);
@@ -38,7 +36,6 @@ export function App() {
 		<>
 			<Nav user={user} path={path} onLogout={() => setUser(null)} onUserChange={loadMe} />
 			<main>{route(path, user, config, loadMe)}</main>
-			{launcher}
 			<Toasts />
 		</>
 	);
@@ -292,13 +289,13 @@ function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
 }
 
 const DEMO_USERS = [
-	{ as: "student", label: "Student", email: "student@demo.local" },
-	{ as: "technician", label: "Lab technician", email: "technician@demo.local" },
-	{ as: "student2", label: "Second student", email: "student2@demo.local" },
+	{ as: "student", label: "Student" },
+	{ as: "technician", label: "Lab technician" },
+	{ as: "student2", label: "Second student" },
 ] as const;
 
-/** Floating entrance to the demo (staging and branch sites only): sign in, or switch, as a sample user. */
-function DemoLauncher({ user, onSwitch }: { user: User | null; onSwitch: () => void }) {
+/** Floating entrance to the demo on the login screen (staging and branch sites only): sign in as a sample user. */
+function DemoLauncher({ onSignIn }: { onSignIn: () => void }) {
 	const [open, setOpen] = useState(false);
 	const rootRef = useRef<HTMLDivElement>(null);
 	const buttonRef = useRef<HTMLButtonElement>(null);
@@ -324,7 +321,7 @@ function DemoLauncher({ user, onSwitch }: { user: User | null; onSwitch: () => v
 		await post("/auth/demo", { as });
 		setOpen(false);
 		navigate("/", true);
-		onSwitch();
+		onSignIn();
 	};
 	return (
 		<div className="demo-launcher" ref={rootRef}>
@@ -333,15 +330,11 @@ function DemoLauncher({ user, onSwitch }: { user: User | null; onSwitch: () => v
 					<h2>Try the demo</h2>
 					<p className="muted small">Sign in as a sample user. The printers here are simulated and run 60× faster.</p>
 					<div className="demo-panel-users">
-						{DEMO_USERS.map((d) => {
-							const current = user?.email === d.email;
-							return (
-								<ActionButton key={d.as} kind={current ? "ghost" : "secondary"} disabled={current} onClick={signInAs(d.as)}>
-									{d.label}
-									{current && <span className="small"> (you)</span>}
-								</ActionButton>
-							);
-						})}
+						{DEMO_USERS.map((d) => (
+							<ActionButton key={d.as} kind="secondary" onClick={signInAs(d.as)}>
+								{d.label}
+							</ActionButton>
+						))}
 					</div>
 				</div>
 			)}
