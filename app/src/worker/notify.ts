@@ -315,7 +315,12 @@ export async function notifyTechnicians(
 	extra?: string,
 	buttons?: TgButton[][],
 ): Promise<void> {
-	if (!telegramConfigured(env) || !(await getSettings(env.DB)).techAlerts[kind]) return;
+	if (!telegramConfigured(env)) return;
+	if (!(await getSettings(env.DB)).techAlerts[kind]) {
+		// No new message, but keep the one already in the chat true (and its buttons).
+		if (jobId) await refreshJobMessages(env, jobId);
+		return;
+	}
 	const job = jobId ? await getJob(env.DB, jobId) : null;
 	const edited =
 		job && kind === "manualStart"
@@ -325,10 +330,100 @@ export async function notifyTechnicians(
 	const caption =
 		(job ? jobCaption(job, headline) : `<b>${esc(headline)}</b>`) +
 		(extra ? `\n\n${esc(extra)}` : "");
+	// The print's earlier message loses its buttons: from now on the new one is the live one.
+	const earlier = job ? safeJson<SentMessage[]>(job.telegram_messages, []) : [];
+	const kept = earlier.filter((m) => edited.has(m.chatId));
+	for (const m of earlier)
+		if (!edited.has(m.chatId))
+			await telegram(env, "editMessageReplyMarkup", {
+				chat_id: m.chatId,
+				message_id: m.messageId,
+				reply_markup: { inline_keyboard: [] },
+			});
+	const sent: SentMessage[] = [...kept];
 	for (const t of await technicians(env.DB)) {
-		if (t.telegram_chat_id && !edited.has(t.telegram_chat_id))
-			await sendPhotoMessage(env, t.telegram_chat_id, caption, photo, buttons);
+		if (!t.telegram_chat_id || edited.has(t.telegram_chat_id)) continue;
+		const msg = await sendPhotoMessage(env, t.telegram_chat_id, caption, photo, buttons);
+		if (msg) sent.push({ chatId: t.telegram_chat_id, messageId: msg.message_id });
 	}
+	if (job)
+		await env.DB.prepare(`UPDATE jobs SET telegram_messages = ? WHERE id = ?`)
+			.bind(JSON.stringify(sent), job.id)
+			.run();
+}
+
+type SentMessage = { chatId: string; messageId: number };
+
+/** What the technicians' message about a print says, and which buttons it has, at each status. */
+function liveMessage(
+	job: JobJoinRow,
+	appUrl: string,
+): { headline: string; buttons: TgButton[][] } | null {
+	const on = job.printer_name ?? "the printer";
+	const manual = job.printer_mode === "tech_manual" || job.printer_mode === "student_self";
+	const noLinks = (rows: TgButton[][]) =>
+		appUrl ? rows : rows.filter((r) => r.every((b) => !b.url));
+	switch (job.status) {
+		case "pending_approval":
+			return null; // handled by the approval message itself
+		case "queued":
+			return { headline: "Back in the queue", buttons: [] };
+		case "assigned":
+			return job.printer_mode === "tech_manual"
+				? {
+						headline: `Please start this print on ${on}`,
+						buttons: noLinks(manualStartButtons(job.id, appUrl)),
+					}
+				: { headline: `Sending to ${on}`, buttons: [] };
+		case "slot_offered":
+			return { headline: `${job.owner_name}'s turn on ${on}`, buttons: [] };
+		case "printing":
+			return {
+				headline: `Printing on ${on}`,
+				buttons: manual ? noLinks(manualRunningButtons(job.id, appUrl)) : [],
+			};
+		case "done":
+			return { headline: `Ready to collect: ${job.title}`, buttons: collectButtons(job.id) };
+		case "held":
+			return {
+				headline: "Waiting at the lab",
+				buttons: [[{ text: "🤝 Handed to student", callback_data: `collect:${job.id}` }]],
+			};
+		case "collected":
+			return { headline: "Collected ✅", buttons: [] };
+		case "failed":
+			return { headline: "Failed", buttons: [] };
+		case "cancelled":
+			return { headline: "Cancelled", buttons: [] };
+		default:
+			return null;
+	}
+}
+
+/**
+ * The print changed somewhere else (the web app, the student, the scheduler): rewrite the
+ * technicians' latest Telegram message about it to say so, with the buttons that still make sense.
+ * Edits don't ping anyone; new alerts (ready to collect, failed) still come as new messages.
+ */
+export async function refreshJobMessages(env: Env, jobId: string, appUrl = ""): Promise<void> {
+	if (!telegramConfigured(env)) return;
+	const job = await getJob(env.DB, jobId);
+	if (!job) return;
+	const sent = safeJson<SentMessage[]>(job.telegram_messages, []);
+	const live = liveMessage(job, appUrl || env.PUBLIC_URL || "");
+	if (!sent.length || !live) return;
+	const last = await env.DB.prepare(
+		`SELECT message FROM events WHERE job_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+	)
+		.bind(jobId)
+		.first<{ message: string }>();
+	const caption = tgText(
+		env,
+		jobCaption(job, live.headline) + (last ? `\n\n<i>${esc(last.message)}</i>` : ""),
+	);
+	await Promise.all(
+		sent.map((m) => editMessage(env, m.chatId, m.messageId, caption, live.buttons)),
+	);
 }
 
 export type TgButton = { text: string; callback_data?: string; url?: string };

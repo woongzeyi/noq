@@ -415,6 +415,25 @@ describe("Telegram bot", () => {
 		expect((await getJob(student, b.id)).status).toBe("collected");
 	});
 
+	it("updates the technician's message when the student collects the print themselves", async () => {
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
+		const student = await login("student");
+		const job = await submitJob(student, A1_WHITE(), { approveWith: tech });
+		await fastForward(job.id);
+		await getJob(student, job.id);
+		await new Promise((r) => setTimeout(r, 50));
+		expect(sent("sendPhoto").some((m) => /Ready to collect/.test(m.caption))).toBe(true);
+		outbound.length = 0;
+		expect((await student.post(`/jobs/${job.id}/collect`)).status).toBe(200);
+		await new Promise((r) => setTimeout(r, 80));
+		const edit = sent("editMessageCaption").at(-1);
+		expect(edit.chat_id).toBe("777");
+		expect(edit.caption).toMatch(/Collected ✅/);
+		expect(edit.reply_markup.inline_keyboard).toEqual([]);
+	});
+
 	it("ignores requests without the webhook secret", async () => {
 		expect(
 			(await webhook({ message: { chat: { id: 1 }, text: "/start x" } }, "wrong")).status,

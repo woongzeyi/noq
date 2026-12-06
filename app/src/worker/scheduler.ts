@@ -21,6 +21,7 @@ import {
 	notifyApprovalRequest,
 	notifyStudent,
 	notifyTechnicians,
+	refreshJobMessages,
 } from "./notify.ts";
 
 export interface Ctx {
@@ -382,6 +383,7 @@ export async function startPrinting(ctx: Ctx, jobId: string, by: string): Promis
 		eventStmt(db, "printing", `Print started (${by}).`, { jobId, printerId: job.printer_id }),
 	]);
 	ctx.bg(notifyStudent(ctx.env, jobId, "printing", ctx.appUrl));
+	ctx.bg(refreshJobMessages(ctx.env, jobId, ctx.appUrl));
 	return true;
 }
 
@@ -433,6 +435,7 @@ export async function finishJob(
 				.bind(t, jobId),
 			eventStmt(db, "cancelled", reason ? `Cancelled: ${reason}` : "Cancelled.", { jobId }),
 		]);
+		ctx.bg(refreshJobMessages(ctx.env, jobId, ctx.appUrl));
 		await tick(ctx);
 		return true;
 	}
@@ -499,6 +502,7 @@ export async function finishJob(
 		);
 	if (outcome === "failed")
 		ctx.bg(notifyTechnicians(ctx.env, "failed", "A print failed", jobId, reason));
+	if (outcome === "cancelled") ctx.bg(refreshJobMessages(ctx.env, jobId, ctx.appUrl));
 
 	// Low-stock alert, once when crossing the threshold.
 	const spool = await db
@@ -580,6 +584,7 @@ export async function clearBed(
 		),
 	]);
 	if (hold) ctx.bg(notifyStudent(ctx.env, jobId, "held", ctx.appUrl));
+	ctx.bg(refreshJobMessages(ctx.env, jobId, ctx.appUrl));
 	await tick(ctx);
 	return true;
 }
@@ -646,6 +651,7 @@ export async function discardFinished(ctx: Ctx, jobId: string, reason: string): 
 		.run();
 	if (!res.meta.changes) return false;
 	await eventStmt(ctx.env.DB, "cancelled", `Cancelled: ${reason}`, { jobId }).run();
+	ctx.bg(refreshJobMessages(ctx.env, jobId, ctx.appUrl));
 	await tick(ctx);
 	return true;
 }
@@ -674,6 +680,7 @@ export async function handOver(
 		byStudent ? "Picked up by the student." : `Handed to the student by ${byName}.`,
 		{ jobId },
 	).run();
+	ctx.bg(refreshJobMessages(ctx.env, jobId, ctx.appUrl));
 	return true;
 }
 
@@ -734,8 +741,10 @@ export async function requeue(
 			},
 		),
 	]);
-	if (settings.retryNeedsApproval) ctx.bg(notifyApprovalRequest(ctx.env, jobId, ctx.appUrl));
 	await tick(ctx);
+	// Needs approval again: a fresh approval message; otherwise the old one shows it's back.
+	if (settings.retryNeedsApproval) ctx.bg(notifyApprovalRequest(ctx.env, jobId, ctx.appUrl));
+	else ctx.bg(refreshJobMessages(ctx.env, jobId, ctx.appUrl));
 	return "ok";
 }
 

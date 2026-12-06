@@ -449,9 +449,12 @@ describe("failures and re-queue", () => {
 			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
 		).run();
 		const { outbound } = await import("./setup.ts");
+		// New messages only: an existing message about the print may still be edited to match.
 		const readyAlerts = () =>
-			outbound.filter((o) =>
-				/Ready to collect/.test(String((o.body as any)?.caption ?? (o.body as any)?.text)),
+			outbound.filter(
+				(o) =>
+					/\/send(Photo|Message)$/.test(o.url) &&
+					/Ready to collect/.test(String((o.body as any)?.caption ?? (o.body as any)?.text)),
 			);
 		const first = await submitJob(alice, A1_WHITE(), { approveWith: tech });
 		outbound.length = 0;
