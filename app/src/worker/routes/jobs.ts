@@ -317,8 +317,17 @@ export async function approveJob(
 	if (!res.meta.changes) return false;
 	await eventStmt(c.env.DB, "approved", `Approved by ${techName}.`, { jobId }).run();
 	ctx.bg(notifyStudent(c.env, jobId, "approved", ctx.appUrl));
-	ctx.bg(closeApprovalMessages(c.env, jobId, `Approved by ${techName}`));
 	await tick(ctx);
+	// Straight onto a Technician prints printer: the "Please start" alert rewrites the approval
+	// message itself, so leave it alone here.
+	const now_ = await c.env.DB.prepare(
+		`SELECT j.status, p.mode FROM jobs j LEFT JOIN printers p ON p.id = j.printer_id WHERE j.id = ?`,
+	)
+		.bind(jobId)
+		.first<{ status: string; mode: string | null }>();
+	const startAlertOn = (await getSettings(c.env.DB)).techAlerts.manualStart;
+	if (!(startAlertOn && now_?.status === "assigned" && now_.mode === "tech_manual"))
+		ctx.bg(closeApprovalMessages(c.env, jobId, `Approved by ${techName}`));
 	return true;
 }
 
