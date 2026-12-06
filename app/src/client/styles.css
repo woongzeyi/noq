@@ -589,6 +589,7 @@ a.list-row:hover {
 }
 .past-row > .preview {
 	flex: 0 0 auto;
+	width: clamp(72px, 14vw, 104px);
 }
 .past-stack {
 	flex: 1 1 160px;
