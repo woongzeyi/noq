@@ -78,7 +78,9 @@ export const DEFAULT_SETTINGS: Settings = {
 	slotWindowMinutes: 30,
 	openingHours: { enabled: false, open: "08:00", close: "18:00" },
 	simSpeed: 60,
-	approvalMode: "every_job",
+	aiCheck: true,
+	techAlerts: { manualStart: true, done: true, failed: true, lowFilament: true },
+	retryNeedsApproval: false,
 };
 
 export async function getSettings(db: D1Database): Promise<Settings> {
@@ -93,6 +95,8 @@ export async function getSettings(db: D1Database): Promise<Settings> {
 			/* ignore bad rows */
 		}
 	}
+	// Older rows may lack alert types added later.
+	s.techAlerts = { ...DEFAULT_SETTINGS.techAlerts, ...(s.techAlerts as object) };
 	return s as unknown as Settings;
 }
 
@@ -187,6 +191,7 @@ export interface PrinterRow {
 	status: string;
 	bed_clear: number;
 	current_job_id: string | null;
+	pending_mode: PrinterMode | null;
 	last_seen_at: number | null;
 	created_at: number;
 }

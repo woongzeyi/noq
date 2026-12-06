@@ -7,7 +7,7 @@
 // ILMU_MODEL and the ILMU_API_KEY secret.
 
 import type { AiCheck } from "../shared/types.ts";
-import { fmtDuration, type SpoolRow } from "./db.ts";
+import { fmtDuration, getSettings, type SpoolRow } from "./db.ts";
 import type { Parsed3mf } from "./threemf.ts";
 
 export async function prePrintCheck(env: Env, p: Parsed3mf, filename: string): Promise<AiCheck> {
@@ -46,7 +46,12 @@ export async function prePrintCheck(env: Env, p: Parsed3mf, filename: string): P
 		? `${warnings.length} thing${warnings.length > 1 ? "s" : ""} to check before approving.`
 		: `Looks fine: ${fmtDuration(p.estSeconds)}, ${p.estGrams.toFixed(1)} g ${p.material}${p.supportUsed ? ", with supports" : ""}.`;
 
-	if (!env.ILMU_API_KEY || !env.ILMU_API_BASE || !env.ILMU_MODEL) {
+	if (
+		!env.ILMU_API_KEY ||
+		!env.ILMU_API_BASE ||
+		!env.ILMU_MODEL ||
+		!(await getSettings(env.DB)).aiCheck
+	) {
 		return { source: "rules", summary: ruleSummary, warnings };
 	}
 

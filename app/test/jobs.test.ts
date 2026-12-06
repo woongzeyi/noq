@@ -293,6 +293,48 @@ describe("failures and re-queue", () => {
 		expect(again.attempts).toBe(2);
 	});
 
+	it("sends a retry back for approval when the lab asks for that", async () => {
+		await tech.put("/settings", { retryNeedsApproval: true });
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await tech.post(`/jobs/${job.id}/failed`, { reason: "Warped" });
+		await alice.post(`/jobs/${job.id}/collect`);
+		const { outbound } = await import("./setup.ts");
+		outbound.length = 0;
+		expect((await alice.post(`/jobs/${job.id}/requeue`)).status).toBe(200);
+		expect((await getJob(alice, job.id)).status).toBe("pending_approval");
+		expect(outbound.some((o) => o.url.endsWith("/sendPhoto"))).toBe(true);
+		expect((await tech.post(`/jobs/${job.id}/approve`)).status).toBe(200);
+		expect((await getJob(alice, job.id)).status).toBe("printing");
+	});
+
+	it("doesn't tell technicians about alert types they switched off", async () => {
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
+		const { outbound } = await import("./setup.ts");
+		const readyAlerts = () =>
+			outbound.filter((o) =>
+				/Ready to collect/.test(String((o.body as any)?.caption ?? (o.body as any)?.text)),
+			);
+		const first = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		outbound.length = 0;
+		await fastForward(first.id);
+		expect((await getJob(alice, first.id)).status).toBe("done");
+		await new Promise((r) => setTimeout(r, 50));
+		expect(readyAlerts()).toHaveLength(1);
+
+		await tech.put("/settings", { techAlerts: { done: false } });
+		const second = await submitJob(bob, A1_WHITE(), { approveWith: tech });
+		outbound.length = 0;
+		await fastForward(second.id);
+		expect((await getJob(bob, second.id)).status).toBe("done");
+		await new Promise((r) => setTimeout(r, 50));
+		expect(readyAlerts()).toHaveLength(0);
+	});
+
 	it("doesn't re-queue a print that was never approved", async () => {
 		const job = await submitJob(alice, A1_WHITE());
 		await alice.post(`/jobs/${job.id}/cancel`);

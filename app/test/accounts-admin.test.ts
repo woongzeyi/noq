@@ -131,6 +131,66 @@ describe("accounts", () => {
 });
 
 describe("technician settings, printers and spools", () => {
+	it("switches every printer at once; a busy printer switches after its print", async () => {
+		const student = await login("student");
+		const busy = await submitJob(student, A1_WHITE(), { approveWith: tech });
+		expect(busy.status).toBe("printing");
+		const r = await tech.post("/printers/mode", { mode: "tech_manual" });
+		expect(r.data).toEqual({ ok: true, waiting: 1 });
+		const list: {
+			name: string;
+			mode: string;
+			pendingMode: string | null;
+			currentJobId: string | null;
+		}[] = (await tech.get("/printers")).data.printers;
+		for (const p of list) {
+			if (p.currentJobId === busy.id)
+				expect(p).toMatchObject({ mode: "simulated", pendingMode: "tech_manual" });
+			else expect(p).toMatchObject({ mode: "tech_manual", pendingMode: null });
+		}
+		const busyPrinter = list.find((p) => p.currentJobId === busy.id)!;
+		await tech.post(`/jobs/${busy.id}/failed`, { reason: "Stopped for the test" });
+		expect(await printerByName(tech, busyPrinter.name)).toMatchObject({
+			mode: "tech_manual",
+			pendingMode: null,
+		});
+	});
+
+	it("greys out Automatic until a bridge laptop has connected", async () => {
+		await env.DB.prepare(`DELETE FROM bridges`).run();
+		expect((await tech.get("/printers")).data.automaticReady).toBe(false);
+		const p = await printerByName(tech, "A1 #1");
+		expect((await tech.patch(`/printers/${p.id}`, { mode: "auto" })).status).toBe(409);
+		expect((await tech.post("/printers/mode", { mode: "auto" })).status).toBe(409);
+		expect((await tech.post("/printers", { name: "New", model: "A1", mode: "auto" })).status).toBe(
+			409,
+		);
+
+		const { token } = (await tech.post("/bridges", { name: "Lab laptop" })).data;
+		expect((await tech.get("/printers")).data.automaticReady).toBe(false); // added, never connected
+		await SELF.fetch("https://app.test/api/bridge/poll", {
+			method: "POST",
+			headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+			body: JSON.stringify({ printers: [] }),
+		});
+		expect((await tech.get("/printers")).data.automaticReady).toBe(true);
+		expect((await tech.patch(`/printers/${p.id}`, { mode: "auto" })).status).toBe(200);
+	});
+
+	it("saves the new toggles and keeps alert types it wasn't sent", async () => {
+		const r = await tech.put("/settings", {
+			aiCheck: false,
+			retryNeedsApproval: true,
+			techAlerts: { done: false, bogus: true },
+		});
+		expect(r.data.settings).toMatchObject({
+			aiCheck: false,
+			retryNeedsApproval: true,
+			techAlerts: { manualStart: true, done: false, failed: true, lowFilament: true },
+		});
+		expect(r.data.settings.techAlerts).not.toHaveProperty("bogus");
+	});
+
 	it("saves settings within sensible limits", async () => {
 		const r = await tech.put("/settings", {
 			maxQueuedPerUser: 99,

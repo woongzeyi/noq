@@ -235,10 +235,11 @@ function ApprovalCard({ job: j, onDone }: { job: JobSummary; onDone: () => void 
 // ---------------------------------------------------------------- printers
 
 export function Printers() {
-	const { data, reload } = usePoll<{ printers: Printer[] }>("/printers");
+	const { data, reload } = usePoll<{ printers: Printer[]; automaticReady: boolean }>("/printers");
 	const spools = usePoll<{ spools: Spool[] }>("/spools", 0);
 	const [adding, setAdding] = useState(false);
 	const printers = data?.printers ?? [];
+	const automaticReady = !!data?.automaticReady;
 	const maxUsage = Math.max(1, ...printers.map((p) => p.usageSeconds7d));
 	return (
 		<div className="page">
@@ -254,7 +255,12 @@ export function Printers() {
 					Add printer
 				</button>
 			</header>
-			{adding && <AddPrinter onDone={() => (setAdding(false), reload())} />}
+			{adding && (
+				<AddPrinter automaticReady={automaticReady} onDone={() => (setAdding(false), reload())} />
+			)}
+			{printers.length > 0 && (
+				<LabMode printers={printers} automaticReady={automaticReady} onChange={reload} />
+			)}
 			<div className="grid">
 				{printers.map((p) => (
 					<PrinterCard
@@ -262,6 +268,7 @@ export function Printers() {
 						printer={p}
 						spools={spools.data?.spools ?? []}
 						maxUsage={maxUsage}
+						automaticReady={automaticReady}
 						onChange={() => (reload(), spools.reload())}
 					/>
 				))}
@@ -270,7 +277,72 @@ export function Printers() {
 	);
 }
 
-function AddPrinter({ onDone }: { onDone: () => void }) {
+/** Mode options; Automatic is greyed out until a bridge laptop has connected. */
+function ModeOptions({ automaticReady, keep }: { automaticReady: boolean; keep?: PrinterMode }) {
+	return (
+		<>
+			{Object.entries(MODE_LABEL).map(([k, v]) => (
+				<option key={k} value={k} disabled={k === "auto" && !automaticReady && keep !== "auto"}>
+					{k === "auto" && !automaticReady ? `${v} (needs a bridge laptop)` : v}
+				</option>
+			))}
+		</>
+	);
+}
+
+/** Lab-wide "How prints start": sets every printer at once. Busy printers switch after their print. */
+function LabMode({
+	printers,
+	automaticReady,
+	onChange,
+}: {
+	printers: Printer[];
+	automaticReady: boolean;
+	onChange: () => void;
+}) {
+	const targets = new Set(printers.map((p) => p.pendingMode ?? p.mode));
+	const current = targets.size === 1 ? [...targets][0]! : "";
+	const waiting = printers.filter((p) => p.pendingMode).length;
+	return (
+		<section className="card form-row">
+			<label className="field">
+				<span>How prints start, on every printer</span>
+				<select
+					value={current}
+					onChange={async (e) => {
+						const r = await post<{ waiting: number }>("/printers/mode", {
+							mode: e.target.value,
+						}).catch((err: Error) => (toast(err.message, "bad"), null));
+						if (r)
+							toast(
+								r.waiting
+									? `Changed. ${r.waiting} busy printer${r.waiting > 1 ? "s" : ""} will switch after the current print.`
+									: "Changed on every printer.",
+							);
+						onChange();
+					}}
+				>
+					{!current && (
+						<option value="" disabled>
+							Different per printer
+						</option>
+					)}
+					<ModeOptions automaticReady={automaticReady} />
+				</select>
+			</label>
+			<p className="muted small">
+				{waiting
+					? `${waiting} printer${waiting > 1 ? "s are" : " is"} busy and will switch after the current print. `
+					: ""}
+				You can still change a single printer under its Printer settings.
+				{!automaticReady &&
+					" Automatic needs a bridge laptop connected first (Settings → Bridge laptops)."}
+			</p>
+		</section>
+	);
+}
+
+function AddPrinter({ automaticReady, onDone }: { automaticReady: boolean; onDone: () => void }) {
 	const [name, setName] = useState("");
 	const [model, setModel] = useState("A1");
 	const [mode, setMode] = useState<PrinterMode>("simulated");
@@ -292,11 +364,7 @@ function AddPrinter({ onDone }: { onDone: () => void }) {
 			<label className="field">
 				<span>How prints start</span>
 				<select value={mode} onChange={(e) => setMode(e.target.value as PrinterMode)}>
-					{Object.entries(MODE_LABEL).map(([k, v]) => (
-						<option key={k} value={k}>
-							{v}
-						</option>
-					))}
+					<ModeOptions automaticReady={automaticReady} />
 				</select>
 			</label>
 			<ActionButton
@@ -317,11 +385,13 @@ function PrinterCard({
 	printer: p,
 	spools,
 	maxUsage,
+	automaticReady,
 	onChange,
 }: {
 	printer: Printer;
 	spools: Spool[];
 	maxUsage: number;
+	automaticReady: boolean;
 	onChange: () => void;
 }) {
 	const [editing, setEditing] = useState(false);
@@ -450,13 +520,14 @@ function PrinterCard({
 								)
 							}
 						>
-							{Object.entries(MODE_LABEL).map(([k, v]) => (
-								<option key={k} value={k}>
-									{v}
-								</option>
-							))}
+							<ModeOptions automaticReady={automaticReady} keep={p.mode} />
 						</select>
 					</label>
+					{p.pendingMode && (
+						<p className="muted small">
+							Switches to <b>{MODE_LABEL[p.pendingMode]}</b> after the current print.
+						</p>
+					)}
 					<p className="muted small">
 						<b>Automatic</b>: the bridge laptop sends jobs to the printer. <b>Technician prints</b>:
 						you start each job by hand. <b>Students print</b>: the student gets a slot and starts
@@ -920,7 +991,7 @@ export function TechSettings({
 	onUserChange,
 }: {
 	user: User;
-	config: { demo: boolean; telegram: boolean };
+	config: { demo: boolean; telegram: boolean; ai: boolean };
 	onUserChange: () => void;
 }) {
 	const { data, reload } = usePoll<{ settings: Settings }>("/settings", 0);
@@ -985,6 +1056,32 @@ export function TechSettings({
 
 			{s && (
 				<section className="card">
+					<h2 className="section-title">Telegram alerts</h2>
+					<p className="muted small">New print requests always arrive. Choose the other alerts.</p>
+					<div className="form-grid">
+						{(
+							[
+								["manualStart", "Please start this print (Technician prints mode)"],
+								["done", "Ready to collect"],
+								["failed", "A print failed"],
+								["lowFilament", "Low filament"],
+							] as const
+						).map(([k, label]) => (
+							<label key={k} className="field checkbox">
+								<input
+									type="checkbox"
+									checked={s.techAlerts[k]}
+									onChange={(e) => save({ techAlerts: { ...s.techAlerts, [k]: e.target.checked } })}
+								/>
+								<span>{label}</span>
+							</label>
+						))}
+					</div>
+				</section>
+			)}
+
+			{s && (
+				<section className="card">
 					<h2 className="section-title">Queue rules</h2>
 					<div className="form-grid">
 						<label className="field">
@@ -1039,11 +1136,28 @@ export function TechSettings({
 								onBlur={(e) => save({ slotWindowMinutes: Number(e.target.value) })}
 							/>
 						</label>
-						<label className="field">
-							<span>Approval</span>
-							<select value={s.approvalMode} disabled>
-								<option value="every_job">Every print needs approval</option>
-							</select>
+					</div>
+					<p className="muted small">Every print needs a technician's approval.</p>
+					<div className="form-grid">
+						<label className="field checkbox">
+							<input
+								type="checkbox"
+								checked={s.retryNeedsApproval}
+								onChange={(e) => save({ retryNeedsApproval: e.target.checked })}
+							/>
+							<span>"Print again" after a failure needs approval again</span>
+						</label>
+						<label className="field checkbox">
+							<input
+								type="checkbox"
+								checked={s.aiCheck && config.ai}
+								disabled={!config.ai}
+								onChange={(e) => save({ aiCheck: e.target.checked })}
+							/>
+							<span>
+								AI pre-print check (ILMU)
+								{!config.ai && " — needs the ILMU key on this site; rule checks still run"}
+							</span>
 						</label>
 					</div>
 					<h3 className="sub-title">Opening hours</h3>

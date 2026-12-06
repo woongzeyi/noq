@@ -31,7 +31,7 @@ Tick items off here as they're done.
 ## Mon 7 Dec: Jing Wen + Joelton
 
 - [ ] Switch to the real setup: give live its secrets, fill in `TECHNICIAN_EMAILS` (Monash addresses) in `app/cloudflare.config.ts`, merge `staging` into `main` (this turns demo mode off on live), then add the real printers and spools and load each spool onto its printer ([README → Going live](README.md#going-live-at-the-makerspace)).
-- [ ] Choose each printer's mode (**Printers → Settings**) depending on the campus answer.
+- [ ] Choose how prints start (**Printers**, top of the page) depending on the campus answer.
 - [ ] If automatic printing is allowed: run the bridge on a laptop and do a small test print with someone at the printer ([bridge/README.md](bridge/README.md)).
 - [ ] Record the demo video (interview, using the app, feedback) and collect screenshots plus a quote.
 - [ ] **Code freeze at 23:59.**

@@ -66,6 +66,15 @@ describe("rule checks (no ILMU key)", () => {
 });
 
 describe("ILMU check", () => {
+	it("uses rules only when the lab has switched the AI check off", async () => {
+		const tech = await login("technician");
+		await tech.put("/settings", { aiCheck: false });
+		const r = await prePrintCheck(env, parse3mf(make3mf()), "off.3mf");
+		expect(r.source).toBe("rules");
+		expect(outbound).toHaveLength(0);
+		await tech.put("/settings", { aiCheck: true });
+	});
+
 	it("asks ILMU's model and adds its summary and warnings to the rule warnings", async () => {
 		const r = await prePrintCheck(env, parse3mf(make3mf({ seconds: 7 * 3600 })), "long.3mf");
 		expect(r.source).toBe("ilmu");
