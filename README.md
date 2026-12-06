@@ -64,7 +64,7 @@ The repo keeps two long-lived branches, `main` (live) and `staging`. Work on a s
 
 - **Branch sites:** everything works as it does on staging: demo logins, sample files, uploads and the simulated printers.
 - **Separate data:** the live site, staging and each branch have their own database. A branch's database, `jom-bina-<branch>-db`, is created on its first deploy. Staging and branch sites share the bucket `jom-bina-staging-files`; files are stored under unique keys, so they don't collide. Nothing outside `main` touches live data.
-- **Telegram:** live uses `@gweetah_bot` and staging uses `@TestingGweetahBot`; branch sites have none. A bot's webhook can only point at one site. Staging's bot token and webhook secret are set on the staging site itself in the Cloudflare dashboard, not in this repo. After changing them, open staging's **Settings → Telegram → Connect bot**. Every message from staging's bot starts with a bold **[STAGING]** line.
+- **Telegram:** live uses `@gweetah_bot` and staging uses `@TestingGweetahBot`; branch sites have none. A bot's webhook can only point at one site. Staging's bot token and webhook secret are set on the staging site itself in the Cloudflare dashboard, not in this repo. The site points its bot at itself on the next request after a deploy or a secret change. Every message from staging's bot starts with a bold **[STAGING]** line.
 - **No cron:** only the live site has the once-a-minute Cron Trigger. Elsewhere, requests run the scheduler at most once a minute (`SITE` is `staging` or `branch`), so simulated printers only move while someone is using the site.
 - **Clean-up:** deleting a branch on GitHub removes its site at once. Its database is deleted the next time any branch site deploys: `scripts/deploy-branch.mjs` removes databases whose branch is gone, and it never touches `jom-bina-db` or `jom-bina-staging-db`.
 
@@ -97,6 +97,7 @@ Plain settings are in `app/cloudflare.config.ts` under `env`:
 | `TECHNICIAN_EMAILS` | Comma-separated emails that become lab technicians when they sign in. Only `@student.monash.edu` and `@monash.edu` addresses can sign in at all (fixed in `app/src/worker/auth.ts`); the demo accounts work only in demo mode. |
 | `ILMU_API_BASE`, `ILMU_MODEL` | ILMU's OpenAI-compatible endpoint (`https://api.ilmu.ai/v1`) and model (`ilmu-glm-5.3-flash`) for the AI pre-print check. Used only when the `ILMU_API_KEY` secret is set; without it the check uses rules only. |
 | `TELEGRAM_BOT_USERNAME` | The bot's username without `@`. |
+| `PUBLIC_URL` | The site's public address, set automatically for live and staging (empty on branch sites and in local dev). The Telegram webhook is pointed here by itself. |
 
 Secrets are never put in files in this repo:
 
@@ -123,8 +124,8 @@ BRANCH_DB_NAME=jom-bina-<branch>-db BRANCH_DB_ID=<uuid> npx cf previews deploy -
 ### Telegram setup (once)
 
 1. Create a bot with @BotFather and set the token, webhook secret and `TELEGRAM_BOT_USERNAME` as above. Redeploy.
-2. Sign in as a technician → **Settings → Telegram → Connect bot**. This points the bot at this deployment.
-3. **Settings → Telegram → Link Telegram** and press Start in the chat. New print requests now arrive there with Approve and Reject buttons.
+2. Nothing else for the bot: on its next request (or the live site's next cron run) the site points the bot's webhook at its own `PUBLIC_URL`, and does it again whenever the address, token or webhook secret changes. **Settings → Telegram → Reconnect bot** does the same by hand if it's ever needed.
+3. Each technician: **Settings → Telegram → Link Telegram** and press Start in the chat. New print requests now arrive there with Approve and Reject buttons.
 
 ### Going live at the makerspace
 

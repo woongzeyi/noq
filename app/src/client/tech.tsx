@@ -972,10 +972,10 @@ export function TechSettings({
 							kind="ghost"
 							onClick={async () => {
 								await post("/telegram/setup");
-								toast("Bot connected to this site.");
+								toast("Bot reconnected to this site.");
 							}}
 						>
-							Connect bot (once per deployment)
+							Reconnect bot
 						</ActionButton>
 					</div>
 				) : (

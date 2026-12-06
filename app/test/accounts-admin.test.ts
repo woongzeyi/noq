@@ -15,6 +15,7 @@ import {
 	spools,
 	submitJob,
 } from "./helpers.ts";
+import { ensureTelegramWebhook, resetWebhookCache } from "../src/worker/telegram-webhook.ts";
 import { outbound } from "./setup.ts";
 
 let tech: Client;
@@ -339,6 +340,37 @@ describe("Telegram bot", () => {
 			url: "https://app.test/api/telegram/webhook",
 			secret_token: "webhook-secret",
 		});
+	});
+
+	it("points the webhook at the site's public address by itself, once per token, secret and address", async () => {
+		const site = (changes: Record<string, string> = {}) =>
+			({ ...env, PUBLIC_URL: "https://site.test", ...changes }) as unknown as Env;
+		await env.DB.prepare(`DELETE FROM meta WHERE key = 'telegram_webhook'`).run();
+		resetWebhookCache();
+		outbound.length = 0;
+
+		await ensureTelegramWebhook(site());
+		expect(sent("setWebhook")).toHaveLength(1);
+		expect(sent("setWebhook")[0]).toMatchObject({
+			url: "https://site.test/api/telegram/webhook",
+			secret_token: "webhook-secret",
+		});
+		// Already in place: no second call, even from a fresh isolate.
+		resetWebhookCache();
+		await ensureTelegramWebhook(site());
+		expect(sent("setWebhook")).toHaveLength(1);
+		// A new secret means a new registration.
+		await ensureTelegramWebhook(site({ TELEGRAM_WEBHOOK_SECRET: "rotated" }));
+		expect(sent("setWebhook")).toHaveLength(2);
+		// No public address (branch sites, local dev): nothing happens.
+		await ensureTelegramWebhook({ ...env, PUBLIC_URL: "" } as unknown as Env);
+		expect(sent("setWebhook")).toHaveLength(2);
+		const row = await env.DB.prepare(
+			`SELECT value FROM meta WHERE key = 'telegram_webhook'`,
+		).first<{
+			value: string;
+		}>();
+		expect(row!.value).not.toContain("rotated");
 	});
 });
 
