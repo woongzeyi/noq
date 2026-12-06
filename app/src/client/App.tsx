@@ -282,17 +282,13 @@ function Nav({
 	);
 }
 
-/** Sign-in by emailed link. The demo sign-in is the floating DemoLauncher, rendered next to this. */
+/**
+ * Sign-in by emailed link. First pick Student or Lab technician, then enter your verified Monash
+ * email. The choice only routes the wording — the server decides the role from the
+ * TECHNICIAN_EMAILS allowlist, never from this picker.
+ */
 function Login() {
-	const [email, setEmail] = useState("");
-	const [sent, setSent] = useState(false);
-	const [devLink, setDevLink] = useState<string | null>(null);
-	const [error, setError] = useState<string | null>(
-		new URLSearchParams(location.search).get("error") === "expired"
-			? "That sign-in link has expired or was already used. Get a new one."
-			: null,
-	);
-
+	const [picked, setPicked] = useState<"student" | "technician" | null>(null);
 	return (
 		<div className="login">
 			<div className="login-card card">
@@ -303,58 +299,119 @@ function Login() {
 				<p className="muted">
 					Submit 3D prints, see when it's your turn, and collect them when they're done.
 				</p>
-				{sent ? (
-					<div className="sent">
-						<h2>Check your email</h2>
-						<p>We sent a sign-in link to {email}.</p>
-						{devLink && (
-							<p className="small">
-								Email isn't set up on this demo, so here's the link: <a href={devLink}>sign in</a>
-							</p>
-						)}
-						<button className="btn btn-ghost" onClick={() => setSent(false)}>
-							Use a different email
-						</button>
-					</div>
+				{picked === null ? (
+					<>
+						<h2>Who are you?</h2>
+						<div className="role-choice">
+							<button className="btn btn-secondary role-card" onClick={() => setPicked("student")}>
+								<span className="role-title">Student</span>
+								<span className="muted small">
+									Submit prints, watch the queue, collect your parts.
+								</span>
+							</button>
+							<button
+								className="btn btn-secondary role-card"
+								onClick={() => setPicked("technician")}
+							>
+								<span className="role-title">Lab technician</span>
+								<span className="muted small">
+									Approve requests and manage the lab. Verified against the technician list —
+									sign in with your listed Monash email.
+								</span>
+							</button>
+						</div>
+					</>
 				) : (
-					<form
-						onSubmit={async (e) => {
-							e.preventDefault();
-							setError(null);
-							if (
-								!/^[^@\s]+@(student\.monash\.edu|monash\.edu)$/.test(email.trim().toLowerCase())
-							) {
-								setError("Sign in with your @student.monash.edu or @monash.edu email address.");
-								return;
-							}
-							try {
-								const r = await post<{ devLink?: string }>("/auth/request", { email });
-								setDevLink(r.devLink ?? null);
-								setSent(true);
-							} catch (err) {
-								setError(err instanceof Error ? err.message : "Couldn't send the link.");
-							}
-						}}
-					>
-						<label className="field">
-							<span>Email</span>
-							<input
-								type="email"
-								required
-								autoComplete="email"
-								value={email}
-								onChange={(e) => setEmail(e.target.value)}
-								placeholder="you@student.monash.edu"
-							/>
-						</label>
-						<button className="btn btn-primary wide" type="submit">
-							Email me a sign-in link
-						</button>
-					</form>
+					<EmailStep
+						kind={picked}
+						onBack={() => setPicked(null)}
+					/>
 				)}
-				{error && <p className="error-box">{error}</p>}
 			</div>
 		</div>
+	);
+}
+
+/** Email entry for a real, verified Monash sign-in. Works the same for both roles: the emailed
+ *  link proves the address, and the server assigns student or technician from its allowlist. */
+function EmailStep({
+	kind,
+	onBack,
+}: {
+	kind: "student" | "technician";
+	onBack: () => void;
+}) {
+	const [email, setEmail] = useState("");
+	const [sent, setSent] = useState(false);
+	const [devLink, setDevLink] = useState<string | null>(null);
+	const [error, setError] = useState<string | null>(
+		new URLSearchParams(location.search).get("error") === "expired"
+			? "That sign-in link has expired or was already used. Get a new one."
+			: null,
+	);
+	const heading = kind === "student" ? "Student sign-in" : "Lab technician sign-in";
+	const hint =
+		kind === "student"
+			? "Use your @student.monash.edu email. Lab staff should use their @monash.edu address."
+			: "Use the Monash email listed with the lab (e.g. @monash.edu). If it's not on the technician list yet, you'll be signed in as a student.";
+	return (
+		<>
+			<h2>{heading}</h2>
+			<p className="muted small">{hint}</p>
+			{sent ? (
+				<div className="sent">
+					<h2>Check your email</h2>
+					<p>We sent a sign-in link to {email}.</p>
+					{devLink && (
+						<p className="small">
+							Email isn't set up on this demo, so here's the link: <a href={devLink}>sign in</a>
+						</p>
+					)}
+					<button className="btn btn-ghost" onClick={() => setSent(false)}>
+						Use a different email
+					</button>
+				</div>
+			) : (
+				<form
+					onSubmit={async (e) => {
+						e.preventDefault();
+						setError(null);
+						if (
+							!/^[^@\s]+@(student\.monash\.edu|monash\.edu)$/.test(email.trim().toLowerCase())
+						) {
+							setError("Sign in with your @student.monash.edu or @monash.edu email address.");
+							return;
+						}
+						try {
+							const r = await post<{ devLink?: string }>("/auth/request", { email });
+							setDevLink(r.devLink ?? null);
+							setSent(true);
+						} catch (err) {
+							setError(err instanceof Error ? err.message : "Couldn't send the link.");
+						}
+					}}
+				>
+					<label className="field">
+						<span>Monash email</span>
+						<input
+							type="email"
+							required
+							autoComplete="email"
+							value={email}
+							onChange={(e) => setEmail(e.target.value)}
+							placeholder="you@student.monash.edu"
+						/>
+					</label>
+					<button className="btn btn-primary wide" type="submit">
+						Email me a sign-in link
+					</button>
+					<button className="btn btn-ghost wide" type="button" onClick={onBack}>
+						Back
+					</button>
+				</form>
+			)}
+			{error && <p className="error-box">{error}</p>}
+		</>
 	);
 }
 
