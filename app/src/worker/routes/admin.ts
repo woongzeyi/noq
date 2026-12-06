@@ -17,12 +17,13 @@ import {
 	type JobJoinRow,
 	type PrinterRow,
 	type SpoolRow,
+	type Audience,
 } from "../db.ts";
 import { resetDemo } from "../demo.ts";
-import { tick, usageSeconds7d } from "../scheduler.ts";
-import { ctxOf } from "./ctx.ts";
+import { clearBed, tick, usageSeconds7d } from "../scheduler.ts";
+import { audienceOf, ctxOf } from "./ctx.ts";
 
-const MODES: PrinterMode[] = ["auto", "tech_manual", "student_self", "simulated", "collection_test"];
+const MODES: PrinterMode[] = ["auto", "tech_manual", "student_self", "simulated"];
 
 export const admin = new Hono<AppEnv>();
 
@@ -30,10 +31,24 @@ export const admin = new Hono<AppEnv>();
 admin.get("/printers", async (c) => {
 	if (!c.get("user")) return c.json({ error: "Please sign in." }, 401);
 	await tick(ctxOf(c));
-	return c.json({ printers: await listPrinters(c.env.DB) });
+	return c.json({
+		printers: await listPrinters(c.env.DB, audienceOf(c)),
+		automaticReady: await automaticReady(c.env.DB),
+	});
 });
 
-export async function listPrinters(db: D1Database): Promise<Printer[]> {
+/** Automatic printing needs a bridge laptop that has connected at least once. */
+export async function automaticReady(db: D1Database): Promise<boolean> {
+	return !!(await db
+		.prepare(`SELECT 1 FROM bridges WHERE last_seen_at IS NOT NULL LIMIT 1`)
+		.first());
+}
+
+const NO_BRIDGE = "Automatic printing needs a bridge laptop. Set one up under Settings first.";
+/** Printer states where the mode can change straight away. */
+const IDLE_STATES = ["idle", "offline", "awaiting_clear"];
+
+export async function listPrinters(db: D1Database, audience: Audience): Promise<Printer[]> {
 	const { results: printers } = await db
 		.prepare(`SELECT * FROM printers ORDER BY name`)
 		.all<PrinterRow>();
@@ -58,13 +73,14 @@ export async function listPrinters(db: D1Database): Promise<Printer[]> {
 			name: p.name,
 			model: p.model,
 			mode: p.mode,
+			pendingMode: p.pending_mode,
 			status: p.status as Printer["status"],
 			bedClear: !!p.bed_clear,
 			currentJobId: p.current_job_id,
 			spool: spool ? spoolFromRow(spool) : null,
 			lastSeenAt: p.last_seen_at,
 			usageSeconds7d: Math.round(usage.get(p.id) ?? 0),
-			currentJob: job ? jobFromRow(job) : null,
+			currentJob: job ? jobFromRow(job, null, audience) : null,
 		};
 	});
 }
@@ -76,6 +92,8 @@ admin.post("/printers", async (c) => {
 	if (!b.name?.trim() || !b.model?.trim())
 		return c.json({ error: "Name and model are required." }, 400);
 	const mode = MODES.includes(b.mode as PrinterMode) ? b.mode : "simulated";
+	if (mode === "auto" && !(await automaticReady(c.env.DB)))
+		return c.json({ error: NO_BRIDGE }, 409);
 	const id = newId("prn_");
 	await c.env.DB.prepare(
 		`INSERT INTO printers (id, name, model, mode, created_at) VALUES (?, ?, ?, ?, ?)`,
@@ -97,8 +115,10 @@ admin.patch("/printers/:id", async (c) => {
 		.first<PrinterRow>();
 	if (!p) return c.json({ error: "Not found." }, 404);
 	if (b.mode && !MODES.includes(b.mode)) return c.json({ error: "Unknown mode." }, 400);
-	if (b.mode && b.mode !== p.mode && !["idle", "offline", "awaiting_clear"].includes(p.status))
+	if (b.mode && b.mode !== p.mode && !IDLE_STATES.includes(p.status))
 		return c.json({ error: "Change the mode when the printer isn't busy." }, 409);
+	if (b.mode === "auto" && p.mode !== "auto" && !(await automaticReady(c.env.DB)))
+		return c.json({ error: NO_BRIDGE }, 409);
 	let status = p.status;
 	if (b.offline === true) {
 		if (!["idle", "awaiting_clear", "offline"].includes(p.status))
@@ -109,12 +129,43 @@ admin.patch("/printers/:id", async (c) => {
 		status = p.bed_clear ? "idle" : "awaiting_clear";
 	await c.env.DB.batch([
 		c.env.DB.prepare(
-			`UPDATE printers SET name = ?, model = ?, mode = ?, status = ? WHERE id = ?`,
-		).bind(b.name?.trim() || p.name, b.model?.trim() || p.model, b.mode || p.mode, status, p.id),
+			`UPDATE printers SET name = ?, model = ?, mode = ?, status = ?,
+			   pending_mode = CASE WHEN ? THEN NULL ELSE pending_mode END WHERE id = ?`,
+		).bind(
+			b.name?.trim() || p.name,
+			b.model?.trim() || p.model,
+			b.mode || p.mode,
+			status,
+			b.mode ? 1 : 0,
+			p.id,
+		),
 		eventStmt(c.env.DB, "printer_updated", `Printer settings changed.`, { printerId: p.id }),
 	]);
 	await tick(ctxOf(c));
 	return c.json({ ok: true });
+});
+
+/**
+ * Lab-wide "How prints start": every printer switches to `mode`. Idle ones switch now; busy ones
+ * switch when their current print ends (the scheduler applies pending_mode).
+ */
+admin.post("/printers/mode", async (c) => {
+	const { mode } = await c.req.json<{ mode: PrinterMode }>();
+	if (!MODES.includes(mode)) return c.json({ error: "Unknown mode." }, 400);
+	if (mode === "auto" && !(await automaticReady(c.env.DB)))
+		return c.json({ error: NO_BRIDGE }, 409);
+	const idle = IDLE_STATES.map((s) => `'${s}'`).join(",");
+	const res = await c.env.DB.batch([
+		c.env.DB.prepare(
+			`UPDATE printers SET pending_mode = CASE WHEN status IN (${idle}) OR mode = ?1 THEN NULL ELSE ?1 END,
+			   mode = CASE WHEN status IN (${idle}) THEN ?1 ELSE mode END`,
+		).bind(mode),
+		c.env.DB.prepare(`SELECT COUNT(*) AS n FROM printers WHERE pending_mode IS NOT NULL`),
+		eventStmt(c.env.DB, "printer_updated", "How prints start changed for every printer.", {}),
+	]);
+	await tick(ctxOf(c));
+	const waiting = (res[1]!.results[0] as { n: number }).n;
+	return c.json({ ok: true, waiting });
 });
 
 admin.delete("/printers/:id", async (c) => {
@@ -138,12 +189,10 @@ admin.post("/printers/:id/clear-bed", async (c) => {
 	if (!p) return c.json({ error: "Not found." }, 404);
 	if (p.status === "printing" || p.status === "reserved")
 		return c.json({ error: "The printer is busy." }, 409);
-	const t = now();
+	// A print on the plate: clear it the same way as from the job (a finished one waits at the lab for its student).
+	if (p.current_job_id && (await clearBed(ctxOf(c), p.current_job_id, c.get("user")!.id)))
+		return c.json({ ok: true });
 	await c.env.DB.batch([
-		c.env.DB.prepare(
-			`UPDATE jobs SET status = CASE WHEN status = 'done' THEN 'collected' ELSE status END,
-			   collected_at = ?, collected_by = ?, updated_at = ? WHERE id = ? AND collected_at IS NULL`,
-		).bind(t, c.get("user")!.id, t, p.current_job_id),
 		c.env.DB.prepare(
 			`UPDATE printers SET bed_clear = 1, current_job_id = NULL, status = CASE WHEN status = 'offline' THEN 'offline' ELSE 'idle' END WHERE id = ?`,
 		).bind(p.id),
@@ -279,6 +328,14 @@ admin.put("/settings", async (c) => {
 	if (b.slotWindowMinutes !== undefined)
 		clean.slotWindowMinutes = Math.max(5, Math.min(240, Math.round(b.slotWindowMinutes)));
 	if (b.simSpeed !== undefined) clean.simSpeed = Math.max(1, Math.min(600, Math.round(b.simSpeed)));
+	if (typeof b.aiCheck === "boolean") clean.aiCheck = b.aiCheck;
+	if (typeof b.retryNeedsApproval === "boolean") clean.retryNeedsApproval = b.retryNeedsApproval;
+	if (b.techAlerts && typeof b.techAlerts === "object") {
+		const current = (await getSettings(c.env.DB)).techAlerts;
+		clean.techAlerts = { ...current };
+		for (const k of Object.keys(current) as (keyof typeof current)[])
+			if (typeof b.techAlerts[k] === "boolean") clean.techAlerts[k] = b.techAlerts[k];
+	}
 	if (b.openingHours) {
 		const hhmm = /^([01]\d|2[0-3]):[0-5]\d$/;
 		if (!hhmm.test(b.openingHours.open) || !hhmm.test(b.openingHours.close))
