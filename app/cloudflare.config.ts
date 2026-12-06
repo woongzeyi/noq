@@ -59,15 +59,16 @@ export default defineConfig(({ isPreview, mode }) => {
 						: // scripts/deploy-branch.mjs finds or creates this branch's database and passes its ID.
 							bindings.d1({ name: process.env.BRANCH_DB_NAME ?? `jom-bina-${slug(currentBranch())}-db`, id: process.env.BRANCH_DB_ID }),
 			FILES: bindings.r2({ name: live ? "jom-bina-files" : "jom-bina-staging-files" }),
-			EMAIL: bindings.sendEmail(),
 
 			// Demo logins, sample files, seeded data and simulated printers. On everywhere except the live
 			// site (main). Sign-in on live then needs EMAIL_FROM (and TECHNICIAN_EMAILS) set up.
 			DEMO_MODE: bindings.text(live && !localDev ? "false" : "true"),
 			// "live", "staging" or "branch". Anything but "live" runs the scheduler from requests (no cron there).
 			SITE: bindings.text(site),
-			// Sender address on a domain onboarded to Cloudflare Email Service. Empty = emails are only logged.
-			EMAIL_FROM: bindings.text(""),
+			// The AgentMail inbox emails are sent from. Emails also need the AGENTMAIL_API_KEY secret (or, with a
+			// domain of our own, RESEND_API_KEY and an address on that domain). Without a key they are only logged,
+			// and in demo mode the sign-in link is shown on screen.
+			EMAIL_FROM: bindings.text("gweetah@agentmail.to"),
 			// Comma-separated emails that get the technician role on first login.
 			TECHNICIAN_EMAILS: bindings.text(""),
 			// Restrict logins to one email domain, e.g. "student.example.edu.my". Empty = any.
@@ -82,7 +83,7 @@ export default defineConfig(({ isPreview, mode }) => {
 			TELEGRAM_BOT_USERNAME: bindings.text(live ? "gweetah_bot" : site === "staging" ? "TestingGweetahBot" : ""),
 
 			// Optional secrets (set with `cf workers secrets update`, see the README):
-			// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, ILMU_API_KEY. Typed in src/worker/secrets.d.ts.
+			// TELEGRAM_BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, ILMU_API_KEY, AGENTMAIL_API_KEY, RESEND_API_KEY. Typed in src/worker/secrets.d.ts.
 			// Not declared here so the app deploys without them; each feature switches off when its secret is missing.
 		},
 	},

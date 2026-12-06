@@ -23,8 +23,19 @@ export interface EmailMessageInput {
 	preview?: Uint8Array | null;
 }
 
+/**
+ * Emails need EMAIL_FROM plus one provider's API key (a secret):
+ * - AGENTMAIL_API_KEY: AgentMail. EMAIL_FROM is the AgentMail inbox it sends from, e.g. name@agentmail.to.
+ * - RESEND_API_KEY: Resend. EMAIL_FROM is an address on a domain verified with Resend. Used if both are set.
+ */
 export function emailConfigured(env: Env): boolean {
-	return !!env.EMAIL_FROM;
+	return !!(env.EMAIL_FROM && (env.RESEND_API_KEY || env.AGENTMAIL_API_KEY));
+}
+
+function base64(bytes: Uint8Array): string {
+	let s = "";
+	for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+	return btoa(s);
 }
 
 export async function sendEmail(env: Env, msg: EmailMessageInput): Promise<boolean> {
@@ -43,29 +54,47 @@ ${msg.button ? `<tr><td style="padding-top:12px"><a href="${esc(msg.button.url)}
 		console.log(`[email not configured] to=${msg.to} subject=${msg.subject}\n${text}`);
 		return false;
 	}
+	// Demo accounts (@demo.local) have no mailbox: sending would only bounce, use up the daily allowance
+	// and hurt the sender's reputation.
+	if (/\.local$/i.test(msg.to)) {
+		console.log(`[email skipped: demo address] to=${msg.to} subject=${msg.subject}`);
+		return false;
+	}
+	const preview = msg.preview
+		? { content: base64(msg.preview), filename: "plate-preview.png", content_type: "image/png", content_id: "plate-preview" }
+		: null;
+	// Both embed the preview as an inline attachment (cid:plate-preview), so it shows even when remote images are blocked.
+	const request = env.RESEND_API_KEY
+		? {
+				url: "https://api.resend.com/emails",
+				key: env.RESEND_API_KEY,
+				body: { from: `Makerspace Printing <${env.EMAIL_FROM}>`, to: [msg.to], subject: msg.subject, html, text, attachments: preview ? [preview] : undefined },
+			}
+		: {
+				url: `https://api.agentmail.to/v0/inboxes/${encodeURIComponent(env.EMAIL_FROM)}/messages/send`,
+				key: env.AGENTMAIL_API_KEY,
+				body: {
+					to: [msg.to],
+					subject: msg.subject,
+					html,
+					text,
+					attachments: preview ? [{ ...preview, content_disposition: "inline" }] : undefined,
+				},
+			};
 	try {
-		await env.EMAIL.send({
-			from: { email: env.EMAIL_FROM, name: "Makerspace Printing" },
-			to: msg.to,
-			subject: msg.subject,
-			html,
-			text,
-			attachments: msg.preview
-				? [
-						{
-							content: msg.preview,
-							filename: "plate-preview.png",
-							type: "image/png",
-							disposition: "inline",
-							contentId: "plate-preview",
-						},
-					]
-				: undefined,
+		const res = await fetch(request.url, {
+			method: "POST",
+			headers: { authorization: `Bearer ${request.key}`, "content-type": "application/json" },
+			signal: AbortSignal.timeout(10_000),
+			body: JSON.stringify(request.body),
 		});
+		if (!res.ok) {
+			console.error("email send failed", res.status, (await res.text()).slice(0, 300));
+			return false;
+		}
 		return true;
 	} catch (e) {
-		const code = e instanceof Error && "code" in e ? (e as { code: string }).code : "";
-		console.error("email send failed", code, e instanceof Error ? e.message : e);
+		console.error("email send failed", e instanceof Error ? e.message : e);
 		return false;
 	}
 }
