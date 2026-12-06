@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { DEMO_USERS, emailAllowed, isDemo, requireTech, toUser, type AppEnv } from "../auth.ts";
 import { now, randomToken, type UserRow } from "../db.ts";
 import { esc, telegram, telegramConfigured, tgText } from "../notify.ts";
+import { rememberWebhook, setTelegramWebhook, webhookUrl } from "../telegram-webhook.ts";
 import { ctxOf } from "./ctx.ts";
 import { approveJob, rejectJob } from "./jobs.ts";
 
@@ -29,22 +30,18 @@ tg.post("/unlink", requireTech, async (c) => {
 	return c.json({ ok: true });
 });
 
-/** Points the bot's webhook at this deployment. Run once after deploying. */
+/** Points the bot's webhook at this site by hand. Sites do this themselves (telegram-webhook.ts); this is the fallback. */
 tg.post("/setup", requireTech, async (c) => {
 	if (!telegramConfigured(c.env) || !c.env.TELEGRAM_WEBHOOK_SECRET)
 		return c.json(
 			{ error: "Set the TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET secrets first." },
 			503,
 		);
-	const url = `${c.get("appUrl")}/api/telegram/webhook`;
-	const r = await telegram(c.env, "setWebhook", {
-		url,
-		secret_token: c.env.TELEGRAM_WEBHOOK_SECRET,
-		allowed_updates: ["message", "callback_query"],
-	});
-	return r
-		? c.json({ ok: true, url })
-		: c.json({ error: "Telegram rejected the webhook. Check the bot token." }, 502);
+	const url = webhookUrl(c.env) ?? `${c.get("appUrl")}/api/telegram/webhook`;
+	if (!(await setTelegramWebhook(c.env, url)))
+		return c.json({ error: "Telegram rejected the webhook. Check the bot token." }, 502);
+	await rememberWebhook(c.env, url);
+	return c.json({ ok: true, url });
 });
 
 type Update = {

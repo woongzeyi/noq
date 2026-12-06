@@ -69,6 +69,17 @@ export default defineConfig(({ isPreview, mode }) => {
 				// Demo logins, sample files, seeded data and simulated printers. On everywhere except the live
 				// site (main). Sign-in on live then needs EMAIL_FROM (and TECHNICIAN_EMAILS) set up.
 				DEMO_MODE: bindings.text(live && !localDev ? "false" : "true"),
+				// The site's public address. The Telegram webhook is pointed here automatically (src/worker/telegram-webhook.ts).
+				// Empty on branch sites and in local dev, which have no bot.
+				PUBLIC_URL: bindings.text(
+					localDev
+						? ""
+						: live
+							? "https://jom-bina.gweetah.workers.dev"
+							: site === "staging"
+								? "https://staging-jom-bina.gweetah.workers.dev"
+								: "",
+				),
 				// "live", "staging" or "branch". Anything but "live" runs the scheduler from requests (no cron there).
 				SITE: bindings.text(site),
 				// The AgentMail inbox emails are sent from. Emails also need the AGENTMAIL_API_KEY secret (or, with a

@@ -13,6 +13,8 @@ export default defineConfig({
 				bindings: {
 					DEMO_MODE: "true",
 					SITE: "live",
+					// The automatic webhook setup is off unless a test turns it on (test/accounts-admin.test.ts).
+					PUBLIC_URL: "",
 					TELEGRAM_BOT_USERNAME: "test_bot",
 					AGENTMAIL_API_KEY: "am_test",
 					TELEGRAM_BOT_TOKEN: "123:test",
