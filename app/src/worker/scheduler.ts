@@ -62,15 +62,17 @@ async function expireSlots(ctx: Ctx): Promise<void> {
 		.bind(now())
 		.all<JobRow>();
 	for (const job of results) {
+		const t = now();
 		const res = await ctx.env.DB.batch([
+			// To the back of the queue, so the printer goes to the next person rather than straight back to this job.
 			ctx.env.DB.prepare(
-				`UPDATE jobs SET status = 'queued', printer_id = NULL, spool_id = NULL, slot_expires_at = NULL, updated_at = ?
+				`UPDATE jobs SET status = 'queued', printer_id = NULL, spool_id = NULL, slot_expires_at = NULL, queue_pos = ?, updated_at = ?
 				 WHERE id = ? AND status = 'slot_offered'`,
-			).bind(now(), job.id),
+			).bind(t, t, job.id),
 			ctx.env.DB.prepare(
 				`UPDATE printers SET status = 'idle', current_job_id = NULL WHERE id = ? AND current_job_id = ?`,
 			).bind(job.printer_id, job.id),
-			eventStmt(ctx.env.DB, "slot_expired", "Slot expired without the print being started; back in the queue.", {
+			eventStmt(ctx.env.DB, "slot_expired", "Slot expired without the print being started; moved to the back of the queue.", {
 				jobId: job.id,
 				printerId: job.printer_id,
 			}),

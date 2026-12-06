@@ -44,7 +44,7 @@ export function MyPrints({ user, demo }: { user: User; demo: boolean }) {
 				<div>
 					<h1>My prints</h1>
 					<p className="muted">
-						Hi {user.name.split(" ")[0]}.{" "}
+						Hi {greetingName(user.name)}.{" "}
 						{printers.data &&
 							(free ? `${free} of ${printers.data.printers.length} printers are free right now.` : "All printers are busy right now.")}
 					</p>
@@ -477,4 +477,10 @@ export function JobDetail({ id, user }: { id: string; user: User }) {
 			</section>
 		</div>
 	);
+}
+
+/** First name for the greeting, or the whole name when it starts with a title ("Mr Khilal", not "Mr"). */
+function greetingName(name: string): string {
+	const [first = name, ...rest] = name.trim().split(/\s+/);
+	return /^(mr|mrs|ms|miss|dr|prof|encik|en|puan|pn|cik|tuan|madam|sir)\.?$/i.test(first) && rest.length ? name.trim() : first;
 }
