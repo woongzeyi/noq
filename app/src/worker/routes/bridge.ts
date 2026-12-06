@@ -59,14 +59,14 @@ bridge.post("/commands/:id/result", async (c) => {
 		.bind(ok ? "done" : "error", error ?? null, now(), cmd.id)
 		.run();
 	if (!ok && cmd.type === "start" && cmd.job_id) {
-		// Couldn't start: put the job back in the queue and take the printer out of rotation until a technician checks it.
+		// Assigned jobs retain their waiting slot, so this can return to the same queue.
 		await c.env.DB.batch([
 			c.env.DB.prepare(
-				`UPDATE jobs SET status = 'queued', printer_id = NULL, spool_id = NULL, updated_at = ? WHERE id = ? AND status = 'assigned'`,
-			).bind(now(), cmd.job_id),
+				`UPDATE jobs SET status = 'queued', printer_id = NULL, spool_id = NULL, updated_at = ?1 WHERE id = ?2 AND printer_id = ?3 AND status = 'assigned'`,
+			).bind(now(), cmd.job_id, cmd.printer_id),
 			c.env.DB.prepare(
-				`UPDATE printers SET status = 'offline', current_job_id = NULL WHERE id = ?`,
-			).bind(cmd.printer_id),
+				`UPDATE printers SET status = 'offline', current_job_id = NULL WHERE id = ? AND current_job_id = ? AND status = 'reserved'`,
+			).bind(cmd.printer_id, cmd.job_id),
 			eventStmt(
 				c.env.DB,
 				"dispatch_failed",
@@ -124,7 +124,7 @@ bridge.post("/status", async (c) => {
 	const ctx = ctxOf(c);
 	const progress = Math.max(0, Math.min(1, (s.progress || 0) / 100));
 	const state = (s.state || "").toUpperCase();
-	if (["PREPARE", "RUNNING", "SLICING", "PAUSE"].includes(state) && job.status === "assigned") {
+	if (["RUNNING", "PAUSE"].includes(state) && job.status === "assigned") {
 		await startPrinting(ctx, job.id, "printer reported it started");
 	}
 	if (state === "RUNNING" || state === "PAUSE") {
