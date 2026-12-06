@@ -267,6 +267,7 @@ export async function notifyTechnicians(
 	headline: string,
 	jobId?: string,
 	extra?: string,
+	buttons?: { text: string; callback_data: string }[][],
 ): Promise<void> {
 	if (!telegramConfigured(env) || !(await getSettings(env.DB)).techAlerts[kind]) return;
 	const job = jobId ? await getJob(env.DB, jobId) : null;
@@ -275,9 +276,18 @@ export async function notifyTechnicians(
 		(job ? jobCaption(job, headline) : `<b>${esc(headline)}</b>`) +
 		(extra ? `\n\n${esc(extra)}` : "");
 	for (const t of await technicians(env.DB)) {
-		if (t.telegram_chat_id) await sendPhotoMessage(env, t.telegram_chat_id, caption, photo);
+		if (t.telegram_chat_id)
+			await sendPhotoMessage(env, t.telegram_chat_id, caption, photo, buttons);
 	}
 }
+
+/** Buttons on a "Ready to collect" alert: the same two choices as on the job page. */
+export const collectButtons = (jobId: string) => [
+	[
+		{ text: "🤝 Handed to student", callback_data: `collect:${jobId}` },
+		{ text: "📥 Took it off the plate", callback_data: `hold:${jobId}` },
+	],
+];
 
 // ---------------------------------------------------------------- student emails
 

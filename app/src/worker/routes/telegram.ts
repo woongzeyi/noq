@@ -6,6 +6,7 @@ import { now, randomToken, type UserRow } from "../db.ts";
 import { esc, telegram, telegramConfigured, tgText } from "../notify.ts";
 import { rememberWebhook, setTelegramWebhook, webhookUrl } from "../telegram-webhook.ts";
 import { ctxOf } from "./ctx.ts";
+import { clearBed, handOver } from "../scheduler.ts";
 import { approveJob, rejectJob } from "./jobs.ts";
 
 export const tg = new Hono<AppEnv>();
@@ -49,7 +50,7 @@ type Update = {
 	callback_query?: {
 		id: string;
 		data?: string;
-		message?: { chat: { id: number } };
+		message?: { chat: { id: number }; message_id: number };
 		from: { id: number };
 	};
 };
@@ -133,13 +134,37 @@ tg.post("/webhook", async (c) => {
 		}
 		const [action, jobId] = cq.data.split(":");
 		const ctx = ctxOf(c);
+		/** Swap the buttons on the message that was tapped (other technicians' copies answer "already done"). */
+		const setButtons = (rows: { text: string; callback_data: string }[][]) =>
+			telegram(c.env, "editMessageReplyMarkup", {
+				chat_id: chatId,
+				message_id: cq.message!.message_id,
+				reply_markup: { inline_keyboard: rows },
+			});
 		let ok = false;
-		if (action === "approve" && jobId) ok = await approveJob(c, ctx, jobId, tech.id, tech.name);
-		if (action === "reject" && jobId) ok = await rejectJob(c, ctx, jobId, tech.name, "");
-		await telegram(c.env, "answerCallbackQuery", {
-			callback_query_id: cq.id,
-			text: ok ? (action === "approve" ? "Approved ✅" : "Rejected ❌") : "Already decided.",
-		});
+		let answer = "Already decided.";
+		if (action === "approve" && jobId) {
+			ok = await approveJob(c, ctx, jobId, tech.id, tech.name);
+			if (ok) answer = "Approved ✅";
+		} else if (action === "reject" && jobId) {
+			ok = await rejectJob(c, ctx, jobId, tech.name, "");
+			if (ok) answer = "Rejected ❌";
+		} else if (action === "collect" && jobId) {
+			// From "Ready to collect" (handed over straight away) or from a held print.
+			ok =
+				(await clearBed(ctx, jobId, tech.id, true)) ||
+				(await handOver(ctx, jobId, tech.id, tech.name));
+			answer = ok ? "Handed to the student 🤝" : "Already done.";
+			if (ok) await setButtons([]);
+		} else if (action === "hold" && jobId) {
+			ok = await clearBed(ctx, jobId, tech.id);
+			answer = ok
+				? "Printer freed. The student is emailed to pick it up at the lab."
+				: "Already done.";
+			if (ok)
+				await setButtons([[{ text: "🤝 Handed to student", callback_data: `collect:${jobId}` }]]);
+		}
+		await telegram(c.env, "answerCallbackQuery", { callback_query_id: cq.id, text: answer });
 	}
 	return c.json({ ok: true });
 });
