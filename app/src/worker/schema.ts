@@ -2,7 +2,7 @@
 // has to run a migration step when deploying. Bump SCHEMA_VERSION and append
 // statements when the schema changes.
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA = [
 	`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -139,4 +139,8 @@ export const SCHEMA = [
 	// v3: remembered queue spot before a "Top" boost, so the boost can be undone.
 	`ALTER TABLE jobs ADD COLUMN previous_priority INTEGER`,
 	`ALTER TABLE jobs ADD COLUMN previous_queue_pos REAL`,
+	// v4: students can hide their own finished/withdrawn/rejected records (technicians still see them).
+	`ALTER TABLE jobs ADD COLUMN deleted_by_owner INTEGER NOT NULL DEFAULT 0`,
+	// v4: Top/Undo Top was removed; clear any remembered boost spots left over from before.
+	`UPDATE jobs SET previous_priority = NULL, previous_queue_pos = NULL WHERE previous_priority IS NOT NULL`,
 ];
