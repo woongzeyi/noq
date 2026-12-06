@@ -32,7 +32,9 @@ import {
 	stockLevel,
 	toast,
 	usePoll,
+	XIcon,
 } from "./lib.tsx";
+import { JobActions } from "./student.tsx";
 
 // ---------------------------------------------------------------- approvals
 
@@ -74,6 +76,7 @@ export function Approvals() {
 							New print requests appear here{"\u00a0"}(and in Telegram, if it's linked).
 						</p>
 					</div>
+					<NeedsYou />
 					<LabGlance />
 				</>
 			) : (
@@ -81,9 +84,51 @@ export function Approvals() {
 					{jobs.map((j) => (
 						<ApprovalCard key={j.id} job={j} onDone={reload} />
 					))}
+					<NeedsYou />
 				</div>
 			)}
 		</div>
+	);
+}
+
+/** What the technician still has to do by hand: start, finish, collect or hand over a print. */
+const NEEDS_YOU: Record<string, (j: JobSummary) => string | null> = {
+	assigned: (j) => (j.printerMode === "tech_manual" ? `Start it on ${j.printerName}` : null),
+	printing: (j) =>
+		j.printerMode === "tech_manual" ? `Printing on ${j.printerName}: mark it when it ends` : null,
+	done: (j) =>
+		`Finished on ${j.printerName ?? "the printer"}: hand it over or take it off the plate`,
+	held: () => "Waiting at the lab: hand it over when the student comes",
+};
+
+function NeedsYou() {
+	const { data, reload } = usePoll<{ jobs: JobSummary[] }>(
+		"/jobs?scope=all&status=assigned,printing,done,held",
+		8000,
+	);
+	const jobs = (data?.jobs ?? [])
+		.map((j) => ({ j, what: NEEDS_YOU[j.status]?.(j) ?? null }))
+		.filter((x): x is { j: JobSummary; what: string } => !!x.what)
+		.sort((a, b) => a.j.updatedAt - b.j.updatedAt);
+	if (!jobs.length) return null;
+	return (
+		<section>
+			<h2 className="section-title">Needs you ({jobs.length})</h2>
+			<div className="list">
+				{jobs.map(({ j, what }) => (
+					<div key={j.id} className="list-row needs-you-row">
+						<Preview job={j} size="sm" />
+						<Link to={`/jobs/${j.id}`} className="grow">
+							<div className="row-title">{j.title}</div>
+							<div className="muted small">
+								{j.ownerName} · {what}
+							</div>
+						</Link>
+						<JobActions job={j} isOwner={false} isTech onChange={reload} />
+					</div>
+				))}
+			</div>
+		</section>
 	);
 }
 
@@ -235,10 +280,11 @@ function ApprovalCard({ job: j, onDone }: { job: JobSummary; onDone: () => void 
 // ---------------------------------------------------------------- printers
 
 export function Printers() {
-	const { data, reload } = usePoll<{ printers: Printer[] }>("/printers");
+	const { data, reload } = usePoll<{ printers: Printer[]; automaticReady: boolean }>("/printers");
 	const spools = usePoll<{ spools: Spool[] }>("/spools", 0);
 	const [adding, setAdding] = useState(false);
 	const printers = data?.printers ?? [];
+	const automaticReady = !!data?.automaticReady;
 	const maxUsage = Math.max(1, ...printers.map((p) => p.usageSeconds7d));
 	return (
 		<div className="page">
@@ -254,7 +300,12 @@ export function Printers() {
 					Add printer
 				</button>
 			</header>
-			{adding && <AddPrinter onDone={() => (setAdding(false), reload())} />}
+			{adding && (
+				<AddPrinter automaticReady={automaticReady} onDone={() => (setAdding(false), reload())} />
+			)}
+			{printers.length > 0 && (
+				<LabMode printers={printers} automaticReady={automaticReady} onChange={reload} />
+			)}
 			<div className="grid">
 				{printers.map((p) => (
 					<PrinterCard
@@ -262,6 +313,7 @@ export function Printers() {
 						printer={p}
 						spools={spools.data?.spools ?? []}
 						maxUsage={maxUsage}
+						automaticReady={automaticReady}
 						onChange={() => (reload(), spools.reload())}
 					/>
 				))}
@@ -270,7 +322,72 @@ export function Printers() {
 	);
 }
 
-function AddPrinter({ onDone }: { onDone: () => void }) {
+/** Mode options; Automatic is greyed out until a bridge laptop has connected. */
+function ModeOptions({ automaticReady, keep }: { automaticReady: boolean; keep?: PrinterMode }) {
+	return (
+		<>
+			{Object.entries(MODE_LABEL).map(([k, v]) => (
+				<option key={k} value={k} disabled={k === "auto" && !automaticReady && keep !== "auto"}>
+					{k === "auto" && !automaticReady ? `${v} (needs a bridge laptop)` : v}
+				</option>
+			))}
+		</>
+	);
+}
+
+/** Lab-wide "How prints start": sets every printer at once. Busy printers switch after their print. */
+function LabMode({
+	printers,
+	automaticReady,
+	onChange,
+}: {
+	printers: Printer[];
+	automaticReady: boolean;
+	onChange: () => void;
+}) {
+	const targets = new Set(printers.map((p) => p.pendingMode ?? p.mode));
+	const current = targets.size === 1 ? [...targets][0]! : "";
+	const waiting = printers.filter((p) => p.pendingMode).length;
+	return (
+		<section className="card form-row">
+			<label className="field">
+				<span>How prints start, on every printer</span>
+				<select
+					value={current}
+					onChange={async (e) => {
+						const r = await post<{ waiting: number }>("/printers/mode", {
+							mode: e.target.value,
+						}).catch((err: Error) => (toast(err.message, "bad"), null));
+						if (r)
+							toast(
+								r.waiting
+									? `Changed. ${r.waiting} busy printer${r.waiting > 1 ? "s" : ""} will switch after the current print.`
+									: "Changed on every printer.",
+							);
+						onChange();
+					}}
+				>
+					{!current && (
+						<option value="" disabled>
+							Different per printer
+						</option>
+					)}
+					<ModeOptions automaticReady={automaticReady} />
+				</select>
+			</label>
+			<p className="muted small">
+				{waiting
+					? `${waiting} printer${waiting > 1 ? "s are" : " is"} busy and will switch after the current print. `
+					: ""}
+				You can still change a single printer under its Printer settings.
+				{!automaticReady &&
+					" Automatic needs a bridge laptop connected first (Settings → Bridge laptops)."}
+			</p>
+		</section>
+	);
+}
+
+function AddPrinter({ automaticReady, onDone }: { automaticReady: boolean; onDone: () => void }) {
 	const [name, setName] = useState("");
 	const [model, setModel] = useState("A1");
 	const [mode, setMode] = useState<PrinterMode>("simulated");
@@ -292,11 +409,7 @@ function AddPrinter({ onDone }: { onDone: () => void }) {
 			<label className="field">
 				<span>How prints start</span>
 				<select value={mode} onChange={(e) => setMode(e.target.value as PrinterMode)}>
-					{Object.entries(MODE_LABEL).map(([k, v]) => (
-						<option key={k} value={k}>
-							{v}
-						</option>
-					))}
+					<ModeOptions automaticReady={automaticReady} />
 				</select>
 			</label>
 			<ActionButton
@@ -317,11 +430,13 @@ function PrinterCard({
 	printer: p,
 	spools,
 	maxUsage,
+	automaticReady,
 	onChange,
 }: {
 	printer: Printer;
 	spools: Spool[];
 	maxUsage: number;
+	automaticReady: boolean;
 	onChange: () => void;
 }) {
 	const [editing, setEditing] = useState(false);
@@ -450,19 +565,19 @@ function PrinterCard({
 								)
 							}
 						>
-							{Object.entries(MODE_LABEL).map(([k, v]) => (
-								<option key={k} value={k}>
-									{v}
-								</option>
-							))}
+							<ModeOptions automaticReady={automaticReady} keep={p.mode} />
 						</select>
 					</label>
+					{p.pendingMode && (
 						<p className="muted small">
-							<b>Automatic</b>: the bridge laptop sends jobs to the printer. <b>Technician prints</b>:
-							you start each job by hand. <b>Students print</b>: the student gets a slot and starts
-							it. <b>Simulated</b>: a fake printer for demos. <b>Collection test</b>: isolated test
-							mode — one job at a time, about 60 seconds each, no real printer involved.
+							Switches to <b>{MODE_LABEL[p.pendingMode]}</b> after the current print.
 						</p>
+					)}
+					<p className="muted small">
+						<b>Automatic</b>: the bridge laptop sends jobs to the printer. <b>Technician prints</b>:
+						you start each job by hand. <b>Students print</b>: the student gets a slot and starts
+						it. <b>Simulated</b>: a fake printer for demos.
+					</p>
 					<div className="actions">
 						{p.status === "offline" ? (
 							<ActionButton onClick={() => patch({ offline: false }, "Back in rotation.")}>
@@ -573,17 +688,20 @@ function TechJobActions({ printer: p, onChange }: { printer: Printer; onChange: 
 
 export function Queue() {
 	const { data, reload } = usePoll<{ jobs: JobSummary[] }>(
-		"/jobs?scope=all&status=queued,assigned,slot_offered,printing,done",
+		"/jobs?scope=all&status=queued,assigned,slot_offered,printing,done,held",
 	);
 	const jobs = data?.jobs ?? [];
 	const queued = jobs
 		.filter((j) => j.status === "queued")
 		.sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
-	const onPrinters = jobs.filter((j) => j.status !== "queued");
+	const onPrinters = jobs.filter((j) => j.status !== "queued" && j.status !== "held");
+	const held = jobs.filter((j) => j.status === "held");
 	const move = (j: JobSummary, action: string) => async () => {
 		await post(`/jobs/${j.id}/priority`, { action });
 		reload();
 	};
+	const [removing, setRemoving] = useState<string | null>(null);
+	const [reason, setReason] = useState("");
 	return (
 		<div className="page">
 			<header className="page-head">
@@ -605,13 +723,13 @@ export function Queue() {
 							<Preview job={j} size="sm" />
 							<Link to={`/jobs/${j.id}`} className="grow">
 								<div className="row-title">
-									{j.title}
-									{j.priority > 0 && <span className="badge tone-accent">Priority</span>}
+									{j.title} {j.priority > 0 && <span className="badge tone-accent">Priority</span>}
 								</div>
 								<div className="muted small">
 									{j.ownerName} · {fmtDuration(j.estSeconds)} · <ColourDot hex={j.colorHex} />{" "}
 									{fmtGrams(j.estGrams)} {j.material} · {j.printerModel}
 								</div>
+								{j.waitingFor && <div className="small waiting-for">On hold: {j.waitingFor}</div>}
 							</Link>
 							<div className="actions tight">
 								<ActionButton kind="ghost" onClick={move(j, "up")}>
@@ -620,7 +738,41 @@ export function Queue() {
 								<ActionButton kind="ghost" onClick={move(j, "down")}>
 									↓
 								</ActionButton>
+								<button
+									className="btn btn-ghost icon-btn"
+									aria-label="Remove from the queue"
+									title="Remove from the queue"
+									aria-expanded={removing === j.id}
+									onClick={() => (setRemoving(removing === j.id ? null : j.id), setReason(""))}
+								>
+									<XIcon />
+								</button>
 							</div>
+							{removing === j.id && (
+								<div className="actions remove-row">
+									<input
+										className="grow"
+										autoFocus
+										placeholder="Reason for the student (optional), e.g. no green filament this week"
+										value={reason}
+										onChange={(e) => setReason(e.target.value)}
+									/>
+									<ActionButton
+										kind="danger"
+										onClick={async () => {
+											await post(`/jobs/${j.id}/cancel`, { reason });
+											toast(`Removed. ${j.ownerName} gets an email.`);
+											setRemoving(null);
+											reload();
+										}}
+									>
+										Remove from queue
+									</ActionButton>
+									<button className="btn btn-ghost" onClick={() => setRemoving(null)}>
+										Back
+									</button>
+								</div>
+							)}
 						</div>
 					))}
 				</div>
@@ -643,6 +795,35 @@ export function Queue() {
 					))}
 				</div>
 			</section>
+			{held.length > 0 && (
+				<section>
+					<h2 className="section-title">Waiting at the lab ({held.length})</h2>
+					<p className="muted small">
+						Taken off the printer. Hand each one over when its student comes for it.
+					</p>
+					<div className="list">
+						{held.map((j) => (
+							<div key={j.id} className="list-row">
+								<Preview job={j} size="sm" />
+								<Link to={`/jobs/${j.id}`} className="grow">
+									<div className="row-title">{j.title}</div>
+									<div className="muted small">{j.ownerName}</div>
+								</Link>
+								<ActionButton
+									kind="primary"
+									onClick={async () => {
+										await post(`/jobs/${j.id}/handover`);
+										toast("Marked as handed over.");
+										reload();
+									}}
+								>
+									Handed to student
+								</ActionButton>
+							</div>
+						))}
+					</div>
+				</section>
+			)}
 		</div>
 	);
 }
@@ -914,7 +1095,7 @@ export function TechSettings({
 	onUserChange,
 }: {
 	user: User;
-	config: { demo: boolean; telegram: boolean };
+	config: { demo: boolean; telegram: boolean; ai: boolean };
 	onUserChange: () => void;
 }) {
 	const { data, reload } = usePoll<{ settings: Settings }>("/settings", 0);
@@ -966,16 +1147,42 @@ export function TechSettings({
 							kind="ghost"
 							onClick={async () => {
 								await post("/telegram/setup");
-								toast("Bot connected to this site.");
+								toast("Bot reconnected to this site.");
 							}}
 						>
-							Connect bot (once per deployment)
+							Reconnect bot
 						</ActionButton>
 					</div>
 				) : (
 					<p className="muted">The Telegram bot isn't set up on this deployment. See the README.</p>
 				)}
 			</section>
+
+			{s && (
+				<section className="card">
+					<h2 className="section-title">Telegram alerts</h2>
+					<p className="muted small">New print requests always arrive. Choose the other alerts.</p>
+					<div className="form-grid">
+						{(
+							[
+								["manualStart", "Please start this print (Technician prints mode)"],
+								["done", "Ready to collect"],
+								["failed", "A print failed"],
+								["lowFilament", "Low filament"],
+							] as const
+						).map(([k, label]) => (
+							<label key={k} className="field checkbox">
+								<input
+									type="checkbox"
+									checked={s.techAlerts[k]}
+									onChange={(e) => save({ techAlerts: { ...s.techAlerts, [k]: e.target.checked } })}
+								/>
+								<span>{label}</span>
+							</label>
+						))}
+					</div>
+				</section>
+			)}
 
 			{s && (
 				<section className="card">
@@ -1033,11 +1240,28 @@ export function TechSettings({
 								onBlur={(e) => save({ slotWindowMinutes: Number(e.target.value) })}
 							/>
 						</label>
-						<label className="field">
-							<span>Approval</span>
-							<select value={s.approvalMode} disabled>
-								<option value="every_job">Every print needs approval</option>
-							</select>
+					</div>
+					<p className="muted small">Every print needs a technician's approval.</p>
+					<div className="form-grid">
+						<label className="field checkbox">
+							<input
+								type="checkbox"
+								checked={s.retryNeedsApproval}
+								onChange={(e) => save({ retryNeedsApproval: e.target.checked })}
+							/>
+							<span>"Print again" after a failure needs approval again</span>
+						</label>
+						<label className="field checkbox">
+							<input
+								type="checkbox"
+								checked={s.aiCheck && config.ai}
+								disabled={!config.ai}
+								onChange={(e) => save({ aiCheck: e.target.checked })}
+							/>
+							<span>
+								AI pre-print check (ILMU)
+								{!config.ai && " — needs the ILMU key on this site; rule checks still run"}
+							</span>
 						</label>
 					</div>
 					<h3 className="sub-title">Opening hours</h3>
