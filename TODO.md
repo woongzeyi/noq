@@ -17,7 +17,7 @@ Tick items off here as they're done.
 ## Optional, whenever
 
 - [ ] **Ze Yi:** invite teammates to the Cloudflare team account. Only needed for logs and secrets; deploying works through GitHub.
-- [ ] **Anyone:** find the ILMU API details (base URL, model name, key). Until then the pre-print check uses simple rules, which is fine for the demo.
+- [x] **Ze Yi:** find the ILMU API details. Base URL `https://api.ilmu.ai/v1`, model `ilmu-glm-5.3-flash` (in `app/cloudflare.config.ts`); the key is the `ILMU_API_KEY` secret.
 - [ ] **Anyone:** check the official T&Cs: commit window (1–7 Dec?), scoring, the real-use proof format, whether ILMU tools must be used.
 - [ ] **Team:** pick the product name, **PrintQ** or **Giliran**, then change "Makerspace Printing" in the app.
 
