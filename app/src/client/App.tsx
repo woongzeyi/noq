@@ -282,7 +282,19 @@ function Nav({
 	);
 }
 
+/** Sign-in by emailed link. The demo sign-in is the floating DemoLauncher, rendered next to this. */
 function Login() {
+	const [email, setEmail] = useState("");
+	const [sent, setSent] = useState(false);
+	// One request at a time: a double click would send two emails and use up the daily allowance.
+	const [sending, setSending] = useState(false);
+	const [devLink, setDevLink] = useState<string | null>(null);
+	const [error, setError] = useState<string | null>(
+		new URLSearchParams(location.search).get("error") === "expired"
+			? "That sign-in link has expired or was already used. Get a new one."
+			: null,
+	);
+
 	return (
 		<div className="login">
 			<div className="login-card card">
@@ -293,76 +305,62 @@ function Login() {
 				<p className="muted">
 					Submit 3D prints, see when it's your turn, and collect them when they're done.
 				</p>
-				<EmailStep />
+				{sent ? (
+					<div className="sent">
+						<h2>Check your email</h2>
+						<p>We sent a sign-in link to {email}.</p>
+						{devLink && (
+							<p className="small">
+								Email isn't set up on this demo, so here's the link: <a href={devLink}>sign in</a>
+							</p>
+						)}
+						<button className="btn btn-ghost" onClick={() => setSent(false)}>
+							Use a different email
+						</button>
+					</div>
+				) : (
+					<form
+						onSubmit={async (e) => {
+							e.preventDefault();
+							if (sending) return;
+							setError(null);
+							if (
+								!/^[^@\s]+@(student\.monash\.edu|monash\.edu)$/.test(email.trim().toLowerCase())
+							) {
+								setError("Sign in with your @student.monash.edu or @monash.edu email address.");
+								return;
+							}
+							setSending(true);
+							try {
+								const r = await post<{ devLink?: string }>("/auth/request", { email });
+								setDevLink(r.devLink ?? null);
+								setSent(true);
+							} catch (err) {
+								setError(err instanceof Error ? err.message : "Couldn't send the link.");
+							} finally {
+								setSending(false);
+							}
+						}}
+					>
+						<label className="field">
+							<span>Email</span>
+							<input
+								type="email"
+								required
+								autoComplete="email"
+								value={email}
+								onChange={(e) => setEmail(e.target.value)}
+								placeholder="you@student.monash.edu"
+							/>
+						</label>
+						<button className="btn btn-primary wide" type="submit" disabled={sending}>
+							{sending ? "Sending…" : "Email me a sign-in link"}
+						</button>
+					</form>
+				)}
+				{error && <p className="error-box">{error}</p>}
 			</div>
 		</div>
-	);
-}
-
-/** The server assigns the role after verifying the Monash email. */
-function EmailStep() {
-	const [email, setEmail] = useState("");
-	const [sent, setSent] = useState(false);
-	const [devLink, setDevLink] = useState<string | null>(null);
-	const [error, setError] = useState<string | null>(
-		new URLSearchParams(location.search).get("error") === "expired"
-			? "That sign-in link has expired or was already used. Get a new one."
-			: null,
-	);
-	return (
-		<>
-			<h2>Sign in</h2>
-			{sent ? (
-				<div className="sent">
-					<h2>Check your email</h2>
-					<p>We sent a sign-in link to {email}.</p>
-					{devLink && (
-						<p className="small">
-							Email isn't set up on this demo, so here's the link: <a href={devLink}>sign in</a>
-						</p>
-					)}
-					<button className="btn btn-ghost" onClick={() => setSent(false)}>
-						Use a different email
-					</button>
-				</div>
-			) : (
-				<form
-					onSubmit={async (e) => {
-						e.preventDefault();
-						setError(null);
-						if (
-							!/^[^@\s]+@(student\.monash\.edu|monash\.edu)$/.test(email.trim().toLowerCase())
-						) {
-							setError("Sign in with your @student.monash.edu or @monash.edu email address.");
-							return;
-						}
-						try {
-							const r = await post<{ devLink?: string }>("/auth/request", { email });
-							setDevLink(r.devLink ?? null);
-							setSent(true);
-						} catch (err) {
-							setError(err instanceof Error ? err.message : "Couldn't send the link.");
-						}
-					}}
-				>
-					<label className="field">
-						<span>Monash email</span>
-						<input
-							type="email"
-							required
-							autoComplete="email"
-							value={email}
-							onChange={(e) => setEmail(e.target.value)}
-							placeholder="you@student.monash.edu"
-						/>
-					</label>
-					<button className="btn btn-primary wide" type="submit">
-						Email me a sign-in link
-					</button>
-				</form>
-			)}
-			{error && <p className="error-box">{error}</p>}
-		</>
 	);
 }
 
