@@ -26,6 +26,7 @@ import {
 	handOver,
 	requestStop,
 	requeue,
+	returnToQueueStatus,
 	startPrinting,
 	tick,
 	waitingReasons,
@@ -561,15 +562,16 @@ jobs.post("/:id/decline-slot", async (c) => {
 	if (!job || !isOwner || job.status !== "slot_offered")
 		return c.json({ error: "No slot to decline." }, 409);
 	const t = now();
+	const settings = await getSettings(c.env.DB);
 	await c.env.DB.batch([
 		c.env.DB.prepare(
-			`UPDATE jobs SET status = 'queued', printer_id = NULL, spool_id = NULL, slot_expires_at = NULL, queue_pos = ?, updated_at = ?
-			 WHERE id = ? AND status = 'slot_offered'`,
-		).bind(t, t, job.id),
+			`UPDATE jobs SET status = ${returnToQueueStatus}, printer_id = NULL, spool_id = NULL, slot_expires_at = NULL, queue_pos = ?2, updated_at = ?2
+			 WHERE id = ?3 AND status = 'slot_offered'`,
+		).bind(settings.maxQueuedPerUser, t, job.id),
 		c.env.DB.prepare(
 			`UPDATE printers SET status = 'idle', current_job_id = NULL WHERE id = ? AND current_job_id = ?`,
 		).bind(job.printer_id, job.id),
-		eventStmt(c.env.DB, "slot_declined", "Slot declined; moved to the back of the queue.", {
+		eventStmt(c.env.DB, "slot_declined", "Slot declined. The print returns to the queue if there is room, or is cancelled and can be retried.", {
 			jobId: job.id,
 		}),
 	]);
