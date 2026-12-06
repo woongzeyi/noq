@@ -457,11 +457,12 @@ function PrinterCard({
 							))}
 						</select>
 					</label>
-					<p className="muted small">
-						<b>Automatic</b>: the bridge laptop sends jobs to the printer. <b>Technician prints</b>:
-						you start each job by hand. <b>Students print</b>: the student gets a slot and starts
-						it. <b>Simulated</b>: a fake printer for demos.
-					</p>
+						<p className="muted small">
+							<b>Automatic</b>: the bridge laptop sends jobs to the printer. <b>Technician prints</b>:
+							you start each job by hand. <b>Students print</b>: the student gets a slot and starts
+							it. <b>Simulated</b>: a fake printer for demos. <b>Collection test</b>: isolated test
+							mode — one job at a time, about 60 seconds each, no real printer involved.
+						</p>
 					<div className="actions">
 						{p.status === "offline" ? (
 							<ActionButton onClick={() => patch({ offline: false }, "Back in rotation.")}>
@@ -588,9 +589,10 @@ export function Queue() {
 			<header className="page-head">
 				<div>
 					<h1>Queue</h1>
-					<p className="muted">
-						First come, first served. You can move a print up if it's urgent; you don't have to.
-					</p>
+						<p className="muted">
+							First come, first served. You can nudge a print up or down one place if it's urgent;
+							you don't have to.
+						</p>
 				</div>
 			</header>
 			<section>
@@ -603,7 +605,8 @@ export function Queue() {
 							<Preview job={j} size="sm" />
 							<Link to={`/jobs/${j.id}`} className="grow">
 								<div className="row-title">
-									{j.title} {j.priority > 0 && <span className="badge tone-accent">Priority</span>}
+									{j.title}
+									{j.priority > 0 && <span className="badge tone-accent">Priority</span>}
 								</div>
 								<div className="muted small">
 									{j.ownerName} · {fmtDuration(j.estSeconds)} · <ColourDot hex={j.colorHex} />{" "}
@@ -611,15 +614,6 @@ export function Queue() {
 								</div>
 							</Link>
 							<div className="actions tight">
-								{j.wasBoosted ? (
-									<ActionButton kind="ghost" onClick={move(j, "undo_top")}>
-										Undo Top
-									</ActionButton>
-								) : (
-									<ActionButton kind="ghost" onClick={move(j, "top")}>
-										Top
-									</ActionButton>
-								)}
 								<ActionButton kind="ghost" onClick={move(j, "up")}>
 									↑
 								</ActionButton>
