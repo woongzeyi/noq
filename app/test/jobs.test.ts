@@ -156,10 +156,31 @@ describe("limits and queue order", () => {
 	it("limits how many prints a student can have waiting", async () => {
 		await submitJob(alice, A1_WHITE());
 		await submitJob(alice, A1_WHITE());
-		const up = await alice.upload(A1_WHITE());
-		const third = await alice.post(`/jobs/${up.data.job.id}/submit`);
+		// The third is refused at upload, before the file is stored.
+		const third = await alice.upload(A1_WHITE());
 		expect(third.status).toBe(429);
 		expect(third.data.error).toMatch(/limit is 2/);
+	});
+
+	it("counts an unsubmitted upload towards the limit, but only for an hour", async () => {
+		await submitJob(alice, A1_WHITE());
+		const draft = await alice.upload(A1_WHITE());
+		expect(draft.status).toBe(200);
+		expect((await alice.upload(A1_WHITE())).status).toBe(429);
+		await env.DB.prepare(`UPDATE jobs SET created_at = created_at - 3600001 WHERE id = ?`).bind(draft.data.job.id).run();
+		expect((await alice.upload(A1_WHITE())).status).toBe(200);
+	});
+
+	it("won't let a retry push a student over the limit", async () => {
+		const failed = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await tech.post(`/jobs/${failed.id}/failed`, { reason: "Warped" });
+		await alice.post(`/jobs/${failed.id}/collect`);
+		await setAllPrinters(tech, { offline: true });
+		await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		const retry = await alice.post(`/jobs/${failed.id}/requeue`);
+		expect(retry.status).toBe(429);
+		expect((await getJob(alice, failed.id)).status).toBe("cancelled");
 	});
 
 	it("limits how many prints a student can have on printers at once", async () => {
@@ -190,6 +211,15 @@ describe("limits and queue order", () => {
 		await tech.post(`/jobs/${second.id}/priority`, { action: "up" });
 		expect(await order()).toEqual([second.id, first.id]);
 		expect((await alice.post(`/jobs/${first.id}/priority`, { action: "top" })).status).toBe(403);
+
+		// Top can be undone, back to the job's own spot.
+		await tech.post(`/jobs/${first.id}/priority`, { action: "top" });
+		expect(await order()).toEqual([first.id, second.id]);
+		expect((await getJob(tech, first.id)).wasBoosted).toBe(true);
+		expect((await tech.post(`/jobs/${first.id}/priority`, { action: "undo_top" })).status).toBe(200);
+		expect(await order()).toEqual([second.id, first.id]);
+		expect((await getJob(tech, first.id)).wasBoosted).toBe(false);
+		expect((await tech.post(`/jobs/${first.id}/priority`, { action: "undo_top" })).status).toBe(409);
 
 		// The job at the front gets the first free printer.
 		await onlyPrinters(tech, ["A1 #1"]);

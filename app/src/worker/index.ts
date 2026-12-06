@@ -65,9 +65,13 @@ app.get("/me", (c) => {
 app.post("/auth/request", async (c) => {
 	const { email } = await c.req.json<{ email: string }>().catch(() => ({ email: "" }));
 	const clean = (email || "").trim().toLowerCase();
+	if (!clean) return c.json({ error: "Email is required." }, 400);
 	if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean)) return c.json({ error: "Enter a valid email address." }, 400);
 	if (!emailAllowed(c.env, clean))
-		return c.json({ error: `Use your ${c.env.ALLOWED_EMAIL_DOMAIN} email address.` }, 400);
+		return c.json(
+			{ error: "Sign in with your @student.monash.edu or @monash.edu email address." },
+			400,
+		);
 	const token = await createLoginToken(c.env, clean);
 	const link = `${c.get("appUrl")}/api/auth/verify?token=${encodeURIComponent(token)}`;
 	const sent = await sendEmail(c.env, {
@@ -96,6 +100,9 @@ app.post("/auth/demo", async (c) => {
 	const { as } = await c.req.json<{ as: keyof typeof DEMO_USERS }>();
 	const d = DEMO_USERS[as];
 	if (!d) return c.json({ error: "Unknown demo user." }, 400);
+	// Demo accounts only exist in demo mode; findOrCreateUser would otherwise create
+	// a @demo.local account on a real deployment.
+	if (!Object.values(DEMO_USERS).some((x) => x.email === d.email)) return c.json({ error: "Unknown demo user." }, 400);
 	const user = await findOrCreateUser(c.env, d.email, d.name);
 	await startSession(c, user.id);
 	return c.json({ user: toUser(user) });

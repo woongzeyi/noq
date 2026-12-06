@@ -7,7 +7,7 @@ import { emailConfigured, notifyApprovalRequest, notifyStudent, sendEmail } from
 import { PNG, A1_WHITE, client, login, loginByEmail, resetDemo, submitJob } from "./helpers.ts";
 import { outbound, responders } from "./setup.ts";
 
-const msg = { to: "alice@example.com", subject: "Hello", heading: "Hi Alice", lines: ["Line one", "<b>escaped</b>"] };
+const msg = { to: "alice@student.monash.edu", subject: "Hello", heading: "Hi Alice", lines: ["Line one", "<b>escaped</b>"] };
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 /** The test Worker's env with some settings changed. */
 const withEnv = (changes: Record<string, string | undefined>) => ({ ...env, ...changes }) as unknown as Env;
@@ -18,7 +18,7 @@ describe("sendEmail", () => {
 		expect(outbound).toHaveLength(1);
 		const { url, body } = outbound[0]! as { url: string; body: any };
 		expect(url).toBe("https://api.agentmail.to/v0/inboxes/gweetah%40agentmail.to/messages/send");
-		expect(body).toMatchObject({ to: ["alice@example.com"], subject: "Hello" });
+		expect(body).toMatchObject({ to: ["alice@student.monash.edu"], subject: "Hello" });
 		expect(body.html).toContain('src="cid:plate-preview"');
 		expect(body.html).toContain("&lt;b&gt;escaped&lt;/b&gt;");
 		expect(body.text).toContain("Open: https://app.test/x");
@@ -72,7 +72,7 @@ describe("student and technician notifications", () => {
 	});
 
 	it("emails a real student about each step, with the plate preview", async () => {
-		const alice = await loginByEmail("alice@example.com", outbound);
+		const alice = await loginByEmail("alice@student.monash.edu", outbound);
 		const job = await submitJob(alice, A1_WHITE());
 		outbound.length = 0;
 		for (const kind of ["approved", "rejected", "printing", "slot_offered", "done", "failed", "slot_expired"] as const) {
@@ -89,7 +89,7 @@ describe("student and technician notifications", () => {
 			"Slot missed: Test print",
 		]);
 		for (const m of mails) {
-			expect(m.to).toEqual(["alice@example.com"]);
+			expect(m.to).toEqual(["alice@student.monash.edu"]);
 			expect(m.attachments?.[0]?.content_id).toBe("plate-preview");
 			expect(m.text).toContain(`https://app.test/jobs/${job.id}`);
 		}
@@ -126,10 +126,11 @@ describe("student and technician notifications", () => {
 		expect(outbound.filter((o) => o.url.includes("api.telegram.org/bot") && o.url.includes("send"))).toHaveLength(0);
 	});
 
-	it("shows the sign-in link on screen only when the email couldn't be sent (demo mode)", async () => {
+	it("shows the sign-in link on screen only when the email couldn't be sent, in demo mode", async () => {
 		const anon = client();
-		expect((await anon.post("/auth/request", { email: "bob@example.com" })).data).toEqual({ ok: true });
-		const demo = await anon.post("/auth/request", { email: "student@demo.local" });
-		expect(demo.data.devLink).toMatch(/\/api\/auth\/verify\?token=/);
+		expect((await anon.post("/auth/request", { email: "bob@student.monash.edu" })).data).toEqual({ ok: true });
+		responders.set("api.agentmail.to", () => new Response("{}", { status: 500 }));
+		const failed = await anon.post("/auth/request", { email: "bob@student.monash.edu" });
+		expect(failed.data.devLink).toMatch(/\/api\/auth\/verify\?token=/);
 	});
 });

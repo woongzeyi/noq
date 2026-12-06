@@ -1,7 +1,7 @@
 // Telegram bot for lab technicians: link an account, approve/reject from the chat.
 
 import { Hono } from "hono";
-import { requireTech, toUser, type AppEnv } from "../auth.ts";
+import { DEMO_USERS, emailAllowed, isDemo, requireTech, toUser, type AppEnv } from "../auth.ts";
 import { now, randomToken, type UserRow } from "../db.ts";
 import { telegram, telegramConfigured } from "../notify.ts";
 import { ctxOf } from "./ctx.ts";
@@ -82,7 +82,11 @@ tg.post("/webhook", async (c) => {
 		const tech = await c.env.DB.prepare(`SELECT * FROM users WHERE telegram_chat_id = ? AND role = 'technician'`)
 			.bind(chatId)
 			.first<UserRow>();
-		if (!tech) {
+		// Same access policy as the web app: a linked chat only approves if its account's
+		// email is still on an allowed Monash domain (and the role survived re-validation).
+		// The demo technician (@demo.local) counts too, but only in demo mode, as in the web app.
+		const allowed = tech && (emailAllowed(c.env, tech.email) || (isDemo(c.env) && tech.email === DEMO_USERS.technician.email));
+		if (!allowed) {
 			await telegram(c.env, "answerCallbackQuery", { callback_query_id: cq.id, text: "This chat isn't linked to a technician account." });
 			return c.json({ ok: true });
 		}

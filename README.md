@@ -79,8 +79,7 @@ Plain settings are in `app/cloudflare.config.ts` under `env`:
 | --- | --- |
 | `DEMO_MODE` | Demo logins (the **Demo** button, bottom right), sample files, the seeded simulated printers and the demo reset button. Set automatically: on for local dev, staging and branch sites, off on the live site. Before live goes demo-off, give it the `AGENTMAIL_API_KEY` secret and set `TECHNICIAN_EMAILS`, or nobody can sign in there. |
 | `EMAIL_FROM` | The address emails come from: the AgentMail inbox `gweetah@agentmail.to`. Emails go out only where the `AGENTMAIL_API_KEY` secret is set; elsewhere they're only logged, and in demo mode the sign-in link is shown on screen. Demo accounts (`@demo.local`) are never emailed. |
-| `TECHNICIAN_EMAILS` | Comma-separated emails that become lab technicians when they sign in. |
-| `ALLOWED_EMAIL_DOMAIN` | Only allow sign-ins from this domain (technician emails are always allowed). |
+| `TECHNICIAN_EMAILS` | Comma-separated emails that become lab technicians when they sign in. Only `@student.monash.edu` and `@monash.edu` addresses can sign in at all (fixed in `app/src/worker/auth.ts`); the demo accounts work only in demo mode. |
 | `ILMU_API_BASE`, `ILMU_MODEL` | ILMU's OpenAI-compatible endpoint (`https://api.ilmu.ai/v1`) and model (`ilmu-glm-5.3-flash`) for the AI pre-print check. Used only when the `ILMU_API_KEY` secret is set; without it the check uses rules only. |
 | `TELEGRAM_BOT_USERNAME` | The bot's username without `@`. |
 
@@ -114,7 +113,7 @@ BRANCH_DB_NAME=jom-bina-<branch>-db BRANCH_DB_ID=<uuid> npx cf previews deploy -
 
 ### Going live at the makerspace
 
-1. Give the live site the `AGENTMAIL_API_KEY` secret, fill in `TECHNICIAN_EMAILS` (and `ALLOWED_EMAIL_DOMAIN`), and deploy. Demo mode is already off on the live site, so sign-in emails must work.
+1. Give the live site the `AGENTMAIL_API_KEY` secret, fill in `TECHNICIAN_EMAILS` with the technicians' Monash addresses, and deploy. Demo mode is already off on the live site, so sign-in emails must work.
 2. Sign in as the technician. Add the real printers and spools, and load each spool onto its printer.
 3. Pick each printer's mode under **Printers → Settings**:
    - **Automatic**: needs the bridge (below) and campus approval to connect the printers.
