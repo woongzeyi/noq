@@ -69,10 +69,9 @@ export default defineConfig(({ isPreview, mode }) => {
 			// domain of our own, RESEND_API_KEY and an address on that domain). Without a key they are only logged,
 			// and in demo mode the sign-in link is shown on screen.
 			EMAIL_FROM: bindings.text("gweetah@agentmail.to"),
-			// Comma-separated emails that get the technician role on first login.
+			// Comma-separated emails that get the technician role on first login. Sign-in only accepts
+			// @student.monash.edu and @monash.edu addresses (src/worker/auth.ts), so these must be Monash too.
 			TECHNICIAN_EMAILS: bindings.text(""),
-			// Restrict logins to one email domain, e.g. "student.example.edu.my". Empty = any.
-			ALLOWED_EMAIL_DOMAIN: bindings.text(""),
 			// ILMU's OpenAI-compatible endpoint and model for the AI pre-print check. The check only uses them
 			// when the ILMU_API_KEY secret is set too; without it, it falls back to rule-based warnings.
 			ILMU_API_BASE: bindings.text("https://api.ilmu.ai/v1"),

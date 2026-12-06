@@ -16,16 +16,16 @@ beforeEach(async () => {
 describe("accounts", () => {
 	it("signs a new user in with an emailed link that works once", async () => {
 		const anon = client();
-		await anon.post("/auth/request", { email: "Carol@Example.com " });
+		await anon.post("/auth/request", { email: "Carol@Student.Monash.edu " });
 		const mail = outbound.find((o) => (o.body as any)?.subject === "Your sign-in link")!;
-		expect((mail.body as any).to).toEqual(["carol@example.com"]);
+		expect((mail.body as any).to).toEqual(["carol@student.monash.edu"]);
 		const link = new URL(/https?:\/\/\S+\/api\/auth\/verify\?token=[\w%-]+/.exec((mail.body as any).text)![0]);
 
 		const first = await anon.raw(link.pathname + link.search);
 		expect(first.status).toBe(302);
 		expect(first.headers.get("location")).toBe("/");
 		const me = (await anon.get("/me")).data.user;
-		expect(me).toMatchObject({ email: "carol@example.com", role: "student", nameSet: false, name: "Carol" });
+		expect(me).toMatchObject({ email: "carol@student.monash.edu", role: "student", nameSet: false, name: "Carol" });
 
 		const again = await client().raw(link.pathname + link.search);
 		expect(again.headers.get("location")).toBe("/login?error=expired");
@@ -33,9 +33,9 @@ describe("accounts", () => {
 
 	it("rejects a link that has expired", async () => {
 		const anon = client();
-		await anon.post("/auth/request", { email: "dave@example.com" });
-		await env.DB.prepare(`UPDATE login_tokens SET expires_at = 1 WHERE email = 'dave@example.com'`).run();
-		const mail = outbound.find((o) => (o.body as any)?.to?.[0] === "dave@example.com")!;
+		await anon.post("/auth/request", { email: "dave@student.monash.edu" });
+		await env.DB.prepare(`UPDATE login_tokens SET expires_at = 1 WHERE email = 'dave@student.monash.edu'`).run();
+		const mail = outbound.find((o) => (o.body as any)?.to?.[0] === "dave@student.monash.edu")!;
 		const link = new URL(/https?:\/\/\S+\/api\/auth\/verify\?token=[\w%-]+/.exec((mail.body as any).text)![0]);
 		expect((await anon.raw(link.pathname + link.search)).headers.get("location")).toBe("/login?error=expired");
 	});
@@ -44,10 +44,25 @@ describe("accounts", () => {
 		expect((await client().post("/auth/request", { email: "not-an-email" })).status).toBe(400);
 	});
 
+	it("only lets Monash addresses sign in", async () => {
+		const outside = await client().post("/auth/request", { email: "someone@gmail.com" });
+		expect(outside.status).toBe(400);
+		expect(outside.data.error).toMatch(/@student\.monash\.edu or @monash\.edu/);
+		expect((await client().post("/auth/request", { email: "x@sub.student.monash.edu" })).status).toBe(400);
+		expect((await client().post("/auth/request", { email: "lecturer@monash.edu" })).status).toBe(200);
+		expect(outbound.some((o) => (o.body as any)?.to?.[0] === "someone@gmail.com")).toBe(false);
+	});
+
+	it("shuts out an old session for an address outside Monash", async () => {
+		const c = await loginByEmail("grace@student.monash.edu", outbound);
+		await env.DB.prepare(`UPDATE users SET email = 'grace@gmail.com' WHERE email = 'grace@student.monash.edu'`).run();
+		expect((await c.get("/me")).data.user).toBeNull();
+	});
+
 	it("asks for a name on first sign-in and blocks job actions until it's confirmed", async () => {
 		const erin = client();
-		await erin.post("/auth/request", { email: "erin@example.com" });
-		const mail = outbound.find((o) => (o.body as any)?.to?.[0] === "erin@example.com")!;
+		await erin.post("/auth/request", { email: "erin@student.monash.edu" });
+		const mail = outbound.find((o) => (o.body as any)?.to?.[0] === "erin@student.monash.edu")!;
 		const link = new URL(/https?:\/\/\S+\/api\/auth\/verify\?token=[\w%-]+/.exec((mail.body as any).text)![0]);
 		await erin.raw(link.pathname + link.search);
 		expect((await erin.get("/jobs")).status).toBe(403);
@@ -210,6 +225,6 @@ describe("Telegram bot", () => {
 });
 
 it("loginByEmail helper works for real addresses", async () => {
-	const c = await loginByEmail("frank@example.com", outbound);
-	expect((await c.get("/me")).data.user.email).toBe("frank@example.com");
+	const c = await loginByEmail("frank@student.monash.edu", outbound);
+	expect((await c.get("/me")).data.user.email).toBe("frank@student.monash.edu");
 });

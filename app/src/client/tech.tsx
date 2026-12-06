@@ -512,9 +512,15 @@ export function Queue() {
 								</div>
 							</Link>
 							<div className="actions tight">
-								<ActionButton kind="ghost" onClick={move(j, "top")}>
-									Top
-								</ActionButton>
+								{j.wasBoosted ? (
+									<ActionButton kind="ghost" onClick={move(j, "undo_top")}>
+										Undo Top
+									</ActionButton>
+								) : (
+									<ActionButton kind="ghost" onClick={move(j, "top")}>
+										Top
+									</ActionButton>
+								)}
 								<ActionButton kind="ghost" onClick={move(j, "up")}>
 									↑
 								</ActionButton>
@@ -535,8 +541,9 @@ export function Queue() {
 							<div className="grow">
 								<div className="row-title">{j.title}</div>
 								<div className="muted small">
-									{j.ownerName} · {j.printerName}
-								</div>
+										{j.ownerName} · {j.printerName}
+										{j.printerModelName ? ` (${j.printerModelName})` : ""}
+									</div>
 							</div>
 							<StatusBadge status={j.status} />
 						</Link>

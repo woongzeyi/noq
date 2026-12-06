@@ -264,6 +264,10 @@ function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
 						onSubmit={async (e) => {
 							e.preventDefault();
 							setError(null);
+							if (!/^[^@\s]+@(student\.monash\.edu|monash\.edu)$/.test(email.trim().toLowerCase())) {
+								setError("Sign in with your @student.monash.edu or @monash.edu email address.");
+								return;
+							}
 							try {
 								const r = await post<{ devLink?: string }>("/auth/request", { email });
 								setDevLink(r.devLink ?? null);
@@ -275,7 +279,7 @@ function Login({ config, onLogin }: { config: Config; onLogin: () => void }) {
 					>
 						<label className="field">
 							<span>Email</span>
-							<input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@university.edu.my" />
+							<input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@student.monash.edu" />
 						</label>
 						<button className="btn btn-primary wide" type="submit">
 							Email me a sign-in link

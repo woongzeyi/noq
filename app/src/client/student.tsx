@@ -441,9 +441,13 @@ export function JobDetail({ id, user }: { id: string; user: User }) {
 						</dd>
 					</div>
 					<div>
-						<dt>Printer</dt>
-						<dd>{j.printerName ?? "Not assigned yet"}</dd>
-					</div>
+							<dt>Printer</dt>
+							<dd>
+								{j.printerName
+									? `${j.printerName}${j.printerModelName ? ` (${j.printerModelName})` : ""}`
+									: "Not assigned yet"}
+							</dd>
+						</div>
 					<div>
 						<dt>File</dt>
 						<dd className="filename" title={j.filename}>

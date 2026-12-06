@@ -148,6 +148,8 @@ export interface JobRow {
 	approved_by: string | null;
 	priority: number;
 	queue_pos: number | null;
+	previous_priority: number | null;
+	previous_queue_pos: number | null;
 	printer_id: string | null;
 	spool_id: string | null;
 	slot_expires_at: number | null;
@@ -215,7 +217,7 @@ export function spoolFromRow(r: SpoolRow): Spool {
 
 export const JOB_SELECT = `
 	SELECT j.*, u.name AS owner_name, u.email AS owner_email,
-	       p.name AS printer_name, p.mode AS printer_mode
+	       p.name AS printer_name, p.mode AS printer_mode, p.model AS printer_model_name
 	FROM jobs j
 	JOIN users u ON u.id = j.user_id
 	LEFT JOIN printers p ON p.id = j.printer_id`;
@@ -225,6 +227,7 @@ export type JobJoinRow = JobRow & {
 	owner_email: string;
 	printer_name: string | null;
 	printer_mode: PrinterMode | null;
+	printer_model_name: string | null;
 };
 
 export function jobFromRow(r: JobJoinRow, queuePosition: number | null = null): JobSummary {
@@ -248,8 +251,10 @@ export function jobFromRow(r: JobJoinRow, queuePosition: number | null = null): 
 		printerId: r.printer_id,
 		printerName: r.printer_name,
 		printerMode: r.printer_mode,
-		queuePosition,
-		priority: r.priority,
+		printerModelName: r.printer_model_name,
+			queuePosition,
+			priority: r.priority,
+			wasBoosted: r.previous_priority !== null,
 		progress: r.progress,
 		slotExpiresAt: r.slot_expires_at,
 		startedAt: r.started_at,
