@@ -320,11 +320,20 @@ describe("Telegram bot", () => {
 				},
 			});
 		outbound.length = 0;
-		const job = await submitJob(student, A1_WHITE(), { approveWith: tech });
-		expect(job.status).toBe("assigned");
+		const job = await submitJob(student, A1_WHITE());
 		await new Promise((r) => setTimeout(r, 50));
-		const alert = sent("sendPhoto").find((m) => /Please start this print on A1 #1/.test(m.caption));
-		const keyboard = JSON.parse(alert.reply_markup).inline_keyboard;
+		expect(sent("sendPhoto").some((m) => /New print to approve/.test(m.caption))).toBe(true);
+
+		// Approving it turns the same message into "Please start": no second message.
+		await tap(`approve:${job.id}`);
+		expect((await getJob(student, job.id)).status).toBe("assigned");
+		await new Promise((r) => setTimeout(r, 80));
+		expect(sent("sendPhoto").filter((m) => /Please start/.test(m.caption))).toHaveLength(0);
+		const edits = sent("editMessageCaption");
+		expect(edits.some((m) => /Print request/.test(m.caption))).toBe(false);
+		const alert = edits.find((m) => /Please start this print on A1 #1/.test(m.caption));
+		expect(alert.caption).toMatch(/Approved by/);
+		const keyboard = alert.reply_markup.inline_keyboard;
 		expect(keyboard[0]).toEqual([
 			{ text: "▶️ I've started it", callback_data: `started:${job.id}` },
 		]);

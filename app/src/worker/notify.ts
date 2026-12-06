@@ -240,24 +240,70 @@ export async function closeApprovalMessages(
 	if (!job || !telegramConfigured(env)) return;
 	const sent = safeJson<{ chatId: string; messageId: number }[]>(job.telegram_messages, []);
 	const caption = tgText(env, `${jobCaption(job, "Print request")}\n\n<b>${esc(outcome)}</b>`);
-	await Promise.all(
-		sent.map(async (m) => {
-			const r = await telegram(env, "editMessageCaption", {
-				chat_id: m.chatId,
-				message_id: m.messageId,
-				caption: caption.slice(0, 1024),
-				parse_mode: "HTML",
-			});
-			// Text-only messages (no preview) need editMessageText instead.
-			if (!r)
-				await telegram(env, "editMessageText", {
-					chat_id: m.chatId,
-					message_id: m.messageId,
-					text: caption,
-					parse_mode: "HTML",
-				});
-		}),
+	await Promise.all(sent.map((m) => editMessage(env, m.chatId, m.messageId, caption, [])));
+}
+
+/** Rewrite a message the bot sent (photo caption, or text when there was no preview) and its buttons. */
+async function editMessage(
+	env: Env,
+	chatId: string,
+	messageId: number,
+	caption: string,
+	buttons: TgButton[][],
+): Promise<void> {
+	const reply_markup = { inline_keyboard: buttons };
+	const r = await telegram(env, "editMessageCaption", {
+		chat_id: chatId,
+		message_id: messageId,
+		caption: caption.slice(0, 1024),
+		parse_mode: "HTML",
+		reply_markup,
+	});
+	// Text-only messages (no preview) need editMessageText instead.
+	if (!r)
+		await telegram(env, "editMessageText", {
+			chat_id: chatId,
+			message_id: messageId,
+			text: caption,
+			parse_mode: "HTML",
+			reply_markup,
+		});
+}
+
+/** How recently an approval counts as "this is the same moment", so its message is reused. */
+const SAME_MOMENT_MS = 2 * 60_000;
+
+/**
+ * A print approved and sent straight to a Technician prints printer: turn each technician's approval
+ * message into "Please start this print" instead of sending another. Returns the chats it edited.
+ */
+async function reuseApprovalMessages(
+	env: Env,
+	job: NonNullable<Awaited<ReturnType<typeof getJob>>>,
+	headline: string,
+	extra: string | undefined,
+	buttons: TgButton[][] | undefined,
+): Promise<Set<string>> {
+	const done = new Set<string>();
+	const sent = safeJson<{ chatId: string; messageId: number }[]>(job.telegram_messages, []);
+	if (!sent.length) return done;
+	const approved = await env.DB.prepare(
+		`SELECT message, created_at FROM events WHERE job_id = ? AND type = 'approved' ORDER BY created_at DESC LIMIT 1`,
+	)
+		.bind(job.id)
+		.first<{ message: string; created_at: number }>();
+	if (!approved || Date.now() - approved.created_at > SAME_MOMENT_MS) return done;
+	const caption = tgText(
+		env,
+		jobCaption(job, headline) +
+			`\n\n<i>${esc(approved.message)}</i>` +
+			(extra ? `\n${esc(extra)}` : ""),
 	);
+	for (const m of sent) {
+		await editMessage(env, m.chatId, m.messageId, caption, buttons ?? []);
+		done.add(m.chatId);
+	}
+	return done;
 }
 
 /** Any other technician alert (failure, manual print to start, low filament), if that kind is switched on. */
@@ -271,12 +317,16 @@ export async function notifyTechnicians(
 ): Promise<void> {
 	if (!telegramConfigured(env) || !(await getSettings(env.DB)).techAlerts[kind]) return;
 	const job = jobId ? await getJob(env.DB, jobId) : null;
+	const edited =
+		job && kind === "manualStart"
+			? await reuseApprovalMessages(env, job, headline, extra, buttons)
+			: new Set<string>();
 	const photo = job ? await previewBytes(env, job) : null;
 	const caption =
 		(job ? jobCaption(job, headline) : `<b>${esc(headline)}</b>`) +
 		(extra ? `\n\n${esc(extra)}` : "");
 	for (const t of await technicians(env.DB)) {
-		if (t.telegram_chat_id)
+		if (t.telegram_chat_id && !edited.has(t.telegram_chat_id))
 			await sendPhotoMessage(env, t.telegram_chat_id, caption, photo, buttons);
 	}
 }
