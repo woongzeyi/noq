@@ -218,6 +218,7 @@ export const MODE_LABEL: Record<PrinterMode, string> = {
 	tech_manual: "Technician prints",
 	student_self: "Students print",
 	simulated: "Simulated",
+	collection_test: "Collection test (60 s/job)",
 };
 
 /** How worried to be about a spool: "bad" is below its low threshold, "warn" is getting there. */
