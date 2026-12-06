@@ -30,7 +30,7 @@ import {
 	waitingReasons,
 } from "../scheduler.ts";
 import { NotSlicedError, parse3mf } from "../threemf.ts";
-import { ctxOf } from "./ctx.ts";
+import { audienceOf, ctxOf } from "./ctx.ts";
 import type { JobEvent } from "../../shared/types.ts";
 
 const MAX_UPLOAD = 60 * 1024 * 1024;
@@ -135,7 +135,7 @@ jobs.post("/upload", async (c) => {
 			},
 			429,
 		);
-	return c.json({ job: jobFromRow((await getJob(c.env.DB, id))!) });
+	return c.json({ job: jobFromRow((await getJob(c.env.DB, id))!, null, audienceOf(c)) });
 });
 
 /** Submit a draft for approval. */
@@ -196,7 +196,7 @@ jobs.post("/:id/submit", async (c) => {
 	}
 	await eventStmt(c.env.DB, "submitted", "Submitted for approval.", { jobId: job.id }).run();
 	c.executionCtx.waitUntil(notifyApprovalRequest(c.env, job.id, c.get("appUrl")));
-	return c.json({ job: jobFromRow((await getJob(c.env.DB, job.id))!) });
+	return c.json({ job: jobFromRow((await getJob(c.env.DB, job.id))!, null, audienceOf(c)) });
 });
 
 jobs.get("/", async (c) => {
@@ -230,7 +230,7 @@ jobs.get("/", async (c) => {
 	const why = await waitingReasons(c.env.DB, rows);
 	return c.json({
 		jobs: rows.map((r) => ({
-			...jobFromRow(r, pos.get(r.id) ?? null),
+			...jobFromRow(r, pos.get(r.id) ?? null, audienceOf(c)),
 			waitingFor: why.get(r.id) ?? null,
 		})),
 	});
@@ -250,7 +250,10 @@ jobs.get("/:id", async (c) => {
 		.all<JobEvent>();
 	const why = await waitingReasons(c.env.DB, [job]);
 	return c.json({
-		job: { ...jobFromRow(job, pos.get(job.id) ?? null), waitingFor: why.get(job.id) ?? null },
+		job: {
+			...jobFromRow(job, pos.get(job.id) ?? null, audienceOf(c)),
+			waitingFor: why.get(job.id) ?? null,
+		},
 		events,
 	});
 });

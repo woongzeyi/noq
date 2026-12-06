@@ -17,10 +17,11 @@ import {
 	type JobJoinRow,
 	type PrinterRow,
 	type SpoolRow,
+	type Audience,
 } from "../db.ts";
 import { resetDemo } from "../demo.ts";
 import { tick, usageSeconds7d } from "../scheduler.ts";
-import { ctxOf } from "./ctx.ts";
+import { audienceOf, ctxOf } from "./ctx.ts";
 
 const MODES: PrinterMode[] = ["auto", "tech_manual", "student_self", "simulated"];
 
@@ -31,7 +32,7 @@ admin.get("/printers", async (c) => {
 	if (!c.get("user")) return c.json({ error: "Please sign in." }, 401);
 	await tick(ctxOf(c));
 	return c.json({
-		printers: await listPrinters(c.env.DB),
+		printers: await listPrinters(c.env.DB, audienceOf(c)),
 		automaticReady: await automaticReady(c.env.DB),
 	});
 });
@@ -47,7 +48,7 @@ const NO_BRIDGE = "Automatic printing needs a bridge laptop. Set one up under Se
 /** Printer states where the mode can change straight away. */
 const IDLE_STATES = ["idle", "offline", "awaiting_clear"];
 
-export async function listPrinters(db: D1Database): Promise<Printer[]> {
+export async function listPrinters(db: D1Database, audience: Audience): Promise<Printer[]> {
 	const { results: printers } = await db
 		.prepare(`SELECT * FROM printers ORDER BY name`)
 		.all<PrinterRow>();
@@ -79,7 +80,7 @@ export async function listPrinters(db: D1Database): Promise<Printer[]> {
 			spool: spool ? spoolFromRow(spool) : null,
 			lastSeenAt: p.last_seen_at,
 			usageSeconds7d: Math.round(usage.get(p.id) ?? 0),
-			currentJob: job ? jobFromRow(job) : null,
+			currentJob: job ? jobFromRow(job, null, audience) : null,
 		};
 	});
 }

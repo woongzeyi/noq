@@ -29,6 +29,28 @@ beforeEach(async () => {
 });
 
 describe("upload", () => {
+	it("shows students the pre-print check written for them, and technicians theirs", async () => {
+		const up = await alice.upload(A1_WHITE());
+		expect(up.data.job.ai).toEqual({
+			source: "ilmu",
+			summary: "Your print looks good.",
+			warnings: ["Tip for you."],
+		});
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		expect((await alice.get(`/jobs/${job.id}`)).data.job.ai.summary).toBe("Your print looks good.");
+		const techView = (await tech.get(`/jobs/${job.id}`)).data.job.ai;
+		expect(techView).toEqual({
+			source: "ilmu",
+			summary: "Looks fine to print.",
+			warnings: ["Model warning."],
+		});
+		// Students see other people's jobs on printers, but never the technician's notes.
+		const printing = (await alice.get("/printers")).data.printers.find(
+			(p: { currentJobId: string | null }) => p.currentJobId === job.id,
+		);
+		expect(printing.currentJob.ai.summary).toBe("Your print looks good.");
+	});
+
 	it("parses the file, stores the preview and runs the pre-print check; drafts stay private", async () => {
 		const up = await alice.upload(
 			A1_WHITE({ seconds: 4500, grams: 18.4, object: "Phone stand" }),

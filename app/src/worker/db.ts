@@ -248,7 +248,21 @@ export type JobJoinRow = JobRow & {
 	printer_model_name: string | null;
 };
 
-export function jobFromRow(r: JobJoinRow, queuePosition: number | null = null): JobSummary {
+export type Audience = "technician" | "student";
+
+/** The pre-print check as this viewer should see it: students get the version written for them. */
+function aiFor(raw: string | null, audience: Audience): AiCheck | null {
+	const ai = safeJson<AiCheck | null>(raw, null);
+	if (!ai) return null;
+	const { forStudent, ...tech } = ai;
+	return audience === "student" && forStudent ? { source: ai.source, ...forStudent } : tech;
+}
+
+export function jobFromRow(
+	r: JobJoinRow,
+	queuePosition: number | null,
+	audience: Audience,
+): JobSummary {
 	return {
 		id: r.id,
 		title: r.title,
@@ -264,7 +278,7 @@ export function jobFromRow(r: JobJoinRow, queuePosition: number | null = null): 
 		printerModel: r.printer_model,
 		filaments: safeJson<FilamentUse[]>(r.filaments, []),
 		hasPreview: !!r.preview_key,
-		ai: safeJson<AiCheck | null>(r.ai, null),
+		ai: aiFor(r.ai, audience),
 		note: r.note,
 		printerId: r.printer_id,
 		printerName: r.printer_name,

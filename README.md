@@ -8,7 +8,7 @@ Built for the **ILMUcode: Jom Bina Hackathon 2026**. Design and decisions: [docs
 
 ## What it does
 
-- **Students** sign in with a link emailed to their Monash address (`@student.monash.edu` or `@monash.edu`) and confirm their name the first time. They drop in a sliced `.3mf` and see the print time, filament and a picture of the plate, with warnings from the pre-print check (rules plus ILMU's AI). Then they follow the print from approval to "ready to collect", and mark it collected. A failed print can go back in the queue without a second approval, unless the lab turns on re-approval.
+- **Students** sign in with a link emailed to their Monash address (`@student.monash.edu` or `@monash.edu`) and confirm their name the first time. They drop in a sliced `.3mf` and see the print time, filament and a picture of the plate, with warnings from the pre-print check (rules plus ILMU's AI). The check is written twice: students see advice addressed to them, technicians see notes for approving. Then they follow the print from approval to "ready to collect", and mark it collected. A failed print can go back in the queue without a second approval, unless the lab turns on re-approval.
 - **Lab technicians** approve or reject on the website or with one tap in Telegram. They can reorder the queue (Top can be undone), remove a print from it with an optional reason (the student is emailed), manage printers and spools, and see filament use per student, printer and month, with a CSV export.
 - **The scheduler** gives each job the free printer with the right model, material, colour and enough filament, choosing the one with the fewest print-hours this week. It keeps first-come-first-served order, per-student limits and opening hours. A job that can't start yet says why on the queue and on the student's page (for example, no green PLA spool in stock), and the pre-print check warns at upload when no spool of the file's colour is in stock.
 - **Four printer modes:** automatic (through the bridge), technician prints, students print in a booked slot, and simulated. One switch on the **Printers** page sets every printer; busy printers switch after their current print, and single printers can still differ. Automatic is greyed out until a bridge laptop has connected.
@@ -39,7 +39,7 @@ Email, Telegram and the ILMU check are off locally; each switches on only where 
 Checks to run before pushing:
 
 ```sh
-npm test             # 103 unit and integration tests, about 4 s (see app/test/README.md)
+npm test             # 104 unit and integration tests, about 4 s (see app/test/README.md)
 npm run typecheck    # Worker and React types
 npm run build        # production build
 ```
