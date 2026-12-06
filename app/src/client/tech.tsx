@@ -453,7 +453,12 @@ function TechJobActions({ printer: p, onChange }: { printer: Printer; onChange: 
 					const reason = window.prompt("Why is it stopping? (e.g. spaghetti, warping)", "");
 					if (reason === null) return;
 					const manual = p.mode === "tech_manual" || p.mode === "student_self";
-					await act(`/jobs/${j.id}/failed`, manual ? "Marked as failed." : "Stopping the print.", { reason })();
+					if (!manual) return act(`/jobs/${j.id}/failed`, "Stopping the print.", { reason })();
+					// Manual printers don't report progress, so ask: the filament used is worked out from it.
+					const pct = window.prompt("Roughly how far did it get? (0 to 100%)", "50");
+					if (pct === null) return;
+					const progress = Math.max(0, Math.min(100, Number(pct) || 0)) / 100;
+					await act(`/jobs/${j.id}/failed`, "Marked as failed.", { reason, progress })();
 				}}
 			>
 				{p.mode === "tech_manual" || p.mode === "student_self" ? "Failed" : "Stop print"}
