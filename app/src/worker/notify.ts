@@ -3,11 +3,14 @@
 
 import { fmtDuration, getJob, safeJson, technicians, type JobJoinRow } from "./db.ts";
 
-const esc = (s: string) =>
+export const esc = (s: string) =>
 	s.replace(
 		/[&<>"']/g,
 		(c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
 	);
+
+/** Staging shares its keys and inboxes with real people, so its emails and bot messages say where they're from. */
+export const isStaging = (env: Env) => env.SITE === "staging";
 
 async function previewBytes(env: Env, job: JobJoinRow): Promise<Uint8Array | null> {
 	if (!job.preview_key) return null;
@@ -43,6 +46,7 @@ function base64(bytes: Uint8Array): string {
 }
 
 export async function sendEmail(env: Env, msg: EmailMessageInput): Promise<boolean> {
+	if (isStaging(env)) msg = { ...msg, subject: `[STAGING] ${msg.subject}` };
 	const html = `<!doctype html><html><body style="margin:0;background:#f4f4f5;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#18181b">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
 <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:12px;padding:24px">
@@ -147,6 +151,11 @@ export async function telegram(
 	return data?.result ?? null;
 }
 
+/** Telegram HTML with a bold [STAGING] line on top when it comes from the staging site. */
+export function tgText(env: Env, html: string): string {
+	return isStaging(env) ? `<b>[STAGING]</b>\n${html}` : html;
+}
+
 /** Sends a photo (or plain text if there's no preview) with optional inline buttons. */
 async function sendPhotoMessage(
 	env: Env,
@@ -156,6 +165,7 @@ async function sendPhotoMessage(
 	buttons?: { text: string; callback_data?: string; url?: string }[][],
 ): Promise<{ message_id: number } | null> {
 	const replyMarkup = buttons ? JSON.stringify({ inline_keyboard: buttons }) : undefined;
+	caption = tgText(env, caption);
 	if (photo) {
 		const form = new FormData();
 		form.set("chat_id", chatId);
@@ -228,7 +238,7 @@ export async function closeApprovalMessages(
 	const job = await getJob(env.DB, jobId);
 	if (!job || !telegramConfigured(env)) return;
 	const sent = safeJson<{ chatId: string; messageId: number }[]>(job.telegram_messages, []);
-	const caption = `${jobCaption(job, "Print request")}\n\n<b>${esc(outcome)}</b>`;
+	const caption = tgText(env, `${jobCaption(job, "Print request")}\n\n<b>${esc(outcome)}</b>`);
 	await Promise.all(
 		sent.map(async (m) => {
 			const r = await telegram(env, "editMessageCaption", {

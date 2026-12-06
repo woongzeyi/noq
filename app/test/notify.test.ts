@@ -50,6 +50,11 @@ describe("sendEmail", () => {
 		]);
 	});
 
+	it("marks staging's emails with [STAGING] in the subject", async () => {
+		await sendEmail(withEnv({ SITE: "staging" }), msg);
+		expect((outbound[0]!.body as any).subject).toBe("[STAGING] Hello");
+	});
+
 	it("leaves out the image and attachment when there is no preview", async () => {
 		await sendEmail(env, msg);
 		const body = outbound[0]!.body as any;
@@ -159,6 +164,20 @@ describe("student and technician notifications", () => {
 			.bind(job.id)
 			.first<{ telegram_messages: string }>();
 		expect(JSON.parse(row!.telegram_messages)).toEqual([{ chatId: "777", messageId: 4242 }]);
+	});
+
+	it("puts a bold [STAGING] line on top of staging's Telegram messages", async () => {
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
+		const job = await submitJob(await login("student"), A1_WHITE());
+		outbound.length = 0;
+		await notifyApprovalRequest(withEnv({ SITE: "staging" }), job.id, "https://app.test");
+		const form = outbound.find((o) => o.url.endsWith("/sendPhoto"))!.body as Record<
+			string,
+			unknown
+		>;
+		expect(form.caption).toMatch(/^<b>\[STAGING\]<\/b>\n<b>New print to approve<\/b>/);
 	});
 
 	it("doesn't message technicians who haven't linked Telegram", async () => {

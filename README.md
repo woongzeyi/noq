@@ -64,7 +64,7 @@ The repo keeps two long-lived branches, `main` (live) and `staging`. Work on a s
 
 - **Branch sites:** everything works as it does on staging: demo logins, sample files, uploads and the simulated printers.
 - **Separate data:** the live site, staging and each branch have their own database. A branch's database, `jom-bina-<branch>-db`, is created on its first deploy. Staging and branch sites share the bucket `jom-bina-staging-files`; files are stored under unique keys, so they don't collide. Nothing outside `main` touches live data.
-- **Telegram:** live uses `@gweetah_bot` and staging uses `@TestingGweetahBot`; branch sites have none. A bot's webhook can only point at one site. Staging's bot token and webhook secret are set on the staging site itself in the Cloudflare dashboard, not in this repo. After changing them, open staging's **Settings → Telegram → Connect bot**.
+- **Telegram:** live uses `@gweetah_bot` and staging uses `@TestingGweetahBot`; branch sites have none. A bot's webhook can only point at one site. Staging's bot token and webhook secret are set on the staging site itself in the Cloudflare dashboard, not in this repo. After changing them, open staging's **Settings → Telegram → Connect bot**. Every message from staging's bot starts with a bold **[STAGING]** line.
 - **No cron:** only the live site has the once-a-minute Cron Trigger. Elsewhere, requests run the scheduler at most once a minute (`SITE` is `staging` or `branch`), so simulated printers only move while someone is using the site.
 - **Clean-up:** deleting a branch on GitHub removes its site at once. Its database is deleted the next time any branch site deploys: `scripts/deploy-branch.mjs` removes databases whose branch is gone, and it never touches `jom-bina-db` or `jom-bina-staging-db`.
 
@@ -93,7 +93,7 @@ Plain settings are in `app/cloudflare.config.ts` under `env`:
 | Setting | What it does |
 | --- | --- |
 | `DEMO_MODE` | Demo logins (the **Demo** button, bottom right), sample files, the seeded simulated printers and the demo reset button. Set automatically: on for local dev, staging and branch sites, off on the live site. Before live goes demo-off, give it the `AGENTMAIL_API_KEY` secret and set `TECHNICIAN_EMAILS`, or nobody can sign in there. |
-| `EMAIL_FROM` | The address emails come from: the AgentMail inbox `gweetah@agentmail.to`. Emails go out only where the `AGENTMAIL_API_KEY` secret is set; elsewhere they're only logged, and in demo mode the sign-in link is shown on screen. Demo accounts (`@demo.local`) are never emailed. |
+| `EMAIL_FROM` | The address emails come from: the AgentMail inbox `gweetah@agentmail.to`. Emails go out only where the `AGENTMAIL_API_KEY` secret is set; elsewhere they're only logged, and in demo mode the sign-in link is shown on screen. Demo accounts (`@demo.local`) are never emailed. Emails from staging have `[STAGING]` at the front of the subject. |
 | `TECHNICIAN_EMAILS` | Comma-separated emails that become lab technicians when they sign in. Only `@student.monash.edu` and `@monash.edu` addresses can sign in at all (fixed in `app/src/worker/auth.ts`); the demo accounts work only in demo mode. |
 | `ILMU_API_BASE`, `ILMU_MODEL` | ILMU's OpenAI-compatible endpoint (`https://api.ilmu.ai/v1`) and model (`ilmu-glm-5.3-flash`) for the AI pre-print check. Used only when the `ILMU_API_KEY` secret is set; without it the check uses rules only. |
 | `TELEGRAM_BOT_USERNAME` | The bot's username without `@`. |
