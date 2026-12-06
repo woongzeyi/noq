@@ -39,7 +39,7 @@ Email, Telegram and the ILMU check are off locally; each switches on only where 
 Checks to run before pushing:
 
 ```sh
-npm test             # 106 unit and integration tests, about 4 s (see app/test/README.md)
+npm test             # 107 unit and integration tests, about 4 s (see app/test/README.md)
 npm run typecheck    # Worker and React types
 npm run build        # production build
 ```

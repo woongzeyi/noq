@@ -133,6 +133,15 @@ describe("approval", () => {
 });
 
 describe("printing, collection and filament", () => {
+	it("lets a technician mark someone else's finished print collected, but not another student", async () => {
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await fastForward(job.id);
+		expect((await getJob(alice, job.id)).status).toBe("done");
+		expect((await bob.post(`/jobs/${job.id}/collect`)).status).not.toBe(200);
+		expect((await tech.post(`/jobs/${job.id}/collect`)).status).toBe(200);
+		expect((await getJob(alice, job.id)).status).toBe("collected");
+	});
+
 	it("deducts the estimated grams when a print finishes, then waits for the plate to be cleared", async () => {
 		const job = await submitJob(alice, A1_WHITE({ grams: 25 }), { approveWith: tech });
 		const before = (await printerByName(tech, job.printerName!)).spool!.remainingGrams;
