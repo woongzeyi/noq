@@ -75,6 +75,9 @@ export function resetSchemaCacheForTest(): void {
 
 // ---------------------------------------------------------------- settings
 
+// These statuses all retain the same waiting slot until printing starts.
+export const WAITING_JOB_STATUSES = "'pending_approval','queued','assigned','slot_offered'";
+
 export const DEFAULT_SETTINGS: Settings = {
 	maxQueuedPerUser: 2,
 	maxPrintingPerUser: 1,
