@@ -182,6 +182,7 @@ export const STATUS_LABEL: Record<JobStatus, string> = {
 	slot_offered: "Your turn to print",
 	printing: "Printing",
 	done: "Ready to collect",
+	held: "Waiting at the lab",
 	collected: "Collected",
 	failed: "Failed",
 	cancelled: "Cancelled",
@@ -196,6 +197,7 @@ const STATUS_TONE: Record<JobStatus, string> = {
 	slot_offered: "accent",
 	printing: "accent",
 	done: "good",
+	held: "good",
 	collected: "neutral",
 	failed: "bad",
 	cancelled: "neutral",
@@ -218,7 +220,6 @@ export const MODE_LABEL: Record<PrinterMode, string> = {
 	tech_manual: "Technician prints",
 	student_self: "Students print",
 	simulated: "Simulated",
-	collection_test: "Collection test (60 s/job)",
 };
 
 /** How worried to be about a spool: "bad" is below its low threshold, "warn" is getting there. */
@@ -304,6 +305,29 @@ export function ProgressBar({ value, label }: { value: number; label?: string })
 	);
 }
 
+/** Star outline, or filled when `filled` (a boosted print). */
+export function StarIcon({ filled = false }: { filled?: boolean }) {
+	return (
+		<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+			<path
+				d="M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.85L12 16.9l-5.25 2.75 1-5.85L3.5 9.7l5.9-.9z"
+				fill={filled ? "currentColor" : "none"}
+				stroke="currentColor"
+				strokeWidth="1.8"
+				strokeLinejoin="round"
+			/>
+		</svg>
+	);
+}
+
+export function XIcon() {
+	return (
+		<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+			<path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+		</svg>
+	);
+}
+
 /** Button that runs an async action, shows a busy state, and reports errors. */
 export function ActionButton({
 	onClick,
@@ -312,6 +336,7 @@ export function ActionButton({
 	confirm: confirmText,
 	disabled,
 	className,
+	label,
 }: {
 	onClick: () => Promise<unknown>;
 	children: ReactNode;
@@ -319,10 +344,14 @@ export function ActionButton({
 	confirm?: string;
 	disabled?: boolean;
 	className?: string;
+	/** Accessible name and tooltip, for icon-only buttons. */
+	label?: string;
 }) {
 	const [busy, setBusy] = useState(false);
 	return (
 		<button
+			aria-label={label}
+			title={label}
 			className={`btn btn-${kind}${className ? ` ${className}` : ""}`}
 			disabled={busy || disabled}
 			onClick={async () => {
