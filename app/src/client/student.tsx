@@ -121,14 +121,14 @@ function JobCard({ job: j, onChange }: { job: JobSummary; onChange: () => void }
 					{j.printerName && <span>{j.printerName}</span>}
 				</div>
 				<StatusLine job={j} />
-				<OwnerActions job={j} onChange={onChange} />
+				<JobActions job={j} isOwner onChange={onChange} />
 			</div>
 		</article>
 	);
 }
 
 /** One sentence that tells the student what happens next. */
-function StatusLine({ job: j }: { job: JobSummary }) {
+function StatusLine({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boolean }) {
 	switch (j.status) {
 		case "pending_approval":
 			return <p className="status-line">The lab technician will review it soon.</p>;
@@ -152,8 +152,8 @@ function StatusLine({ job: j }: { job: JobSummary }) {
 		case "slot_offered":
 			return (
 				<p className="status-line strong">
-					Go to the lab and start it on {j.printerName} before{" "}
-					{j.slotExpiresAt ? fmtTime(j.slotExpiresAt) : "the slot ends"}.
+					{isOwner ? "Go to the lab and start it" : `${j.ownerName} has a slot to start it`} on{" "}
+					{j.printerName} before {j.slotExpiresAt ? fmtTime(j.slotExpiresAt) : "the slot ends"}.
 				</p>
 			);
 		case "printing": {
@@ -170,7 +170,9 @@ function StatusLine({ job: j }: { job: JobSummary }) {
 		case "done":
 			return (
 				<p className="status-line strong">
-					Finished on {j.printerName}. Please collect it. The next print can't start until you do.
+					{isOwner
+						? `Finished on ${j.printerName}. Please collect it. The next print can't start until you do.`
+						: `Finished on ${j.printerName}. Waiting for ${j.ownerName} to collect it; the next print can't start until the plate is cleared.`}
 				</p>
 			);
 		case "failed":
@@ -192,14 +194,23 @@ function StatusLine({ job: j }: { job: JobSummary }) {
 	}
 }
 
-function OwnerActions({ job: j, onChange }: { job: JobSummary; onChange: () => void }) {
+/** What the viewer can do with this print. The owner gets everything; a technician viewing someone else's print gets collecting and re-queueing. */
+function JobActions({
+	job: j,
+	isOwner,
+	onChange,
+}: {
+	job: JobSummary;
+	isOwner: boolean;
+	onChange: () => void;
+}) {
 	const act = (path: string, msg: string, body?: unknown) => async () => {
 		await post(`/jobs/${j.id}/${path}`, body);
 		toast(msg);
 		onChange();
 	};
 	const buttons = [];
-	if (j.status === "slot_offered") {
+	if (isOwner && j.status === "slot_offered") {
 		buttons.push(
 			<ActionButton key="s" kind="primary" onClick={act("started", "Marked as started.")}>
 				I've started it
@@ -212,7 +223,7 @@ function OwnerActions({ job: j, onChange }: { job: JobSummary; onChange: () => v
 			</a>,
 		);
 	}
-	if (j.status === "printing" && j.printerMode === "student_self") {
+	if (isOwner && j.status === "printing" && j.printerMode === "student_self") {
 		buttons.push(
 			<ActionButton key="d" kind="primary" onClick={act("done", "Marked as finished.")}>
 				It's finished
@@ -238,9 +249,22 @@ function OwnerActions({ job: j, onChange }: { job: JobSummary; onChange: () => v
 			<ActionButton
 				key="c"
 				kind="primary"
-				onClick={act("collect", j.status === "done" ? "Collected. Enjoy!" : "Plate cleared.")}
+				onClick={act(
+					"collect",
+					j.status !== "done"
+						? "Plate cleared."
+						: isOwner
+							? "Collected. Enjoy!"
+							: "Marked as collected.",
+				)}
 			>
-				{j.status === "done" ? "Collected" : "I've cleared the plate"}
+				{j.status !== "done"
+					? isOwner
+						? "I've cleared the plate"
+						: "Plate cleared"
+					: isOwner
+						? "Collected"
+						: "Mark collected"}
 			</ActionButton>,
 		);
 	if ((j.status === "failed" || (j.status === "cancelled" && j.attempts > 0)) && !onPlate)
@@ -249,7 +273,7 @@ function OwnerActions({ job: j, onChange }: { job: JobSummary; onChange: () => v
 				Print again
 			</ActionButton>,
 		);
-	if (["pending_approval", "queued"].includes(j.status))
+	if (isOwner && ["pending_approval", "queued"].includes(j.status))
 		buttons.push(
 			<ActionButton
 				key="x"
@@ -519,8 +543,10 @@ export function JobDetail({ id, user }: { id: string; user: User }) {
 			</header>
 			<div className="card review">
 				<Preview job={j} size="lg" />
-				<StatusLine job={j} />
-				{isOwner && <OwnerActions job={j} onChange={reload} />}
+				<StatusLine job={j} isOwner={isOwner} />
+				{(isOwner || user.role === "technician") && (
+					<JobActions job={j} isOwner={isOwner} onChange={reload} />
+				)}
 				<dl className="facts">
 					<div>
 						<dt>Print time</dt>
