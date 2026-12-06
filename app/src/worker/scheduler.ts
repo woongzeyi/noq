@@ -7,6 +7,7 @@
 import type { Settings } from "../shared/types.ts";
 import {
 	DEFAULT_SETTINGS,
+	WAITING_JOB_STATUSES,
 	eventStmt,
 	getSettings,
 	newId,
@@ -629,13 +630,13 @@ export async function requeue(
 			 WHERE id = ?1 AND status IN ('failed','cancelled')
 			   AND approved_by IS NOT NULL AND (grams_used IS NULL OR collected_at IS NOT NULL)
 			   AND ((SELECT role FROM users WHERE id = ?5) = 'technician'
-			     OR (SELECT COUNT(*) FROM jobs AS mine WHERE mine.user_id = ?5 AND mine.status IN ('pending_approval','queued','assigned','slot_offered')) < ?4)`,
+			     OR (SELECT COUNT(*) FROM jobs AS mine WHERE mine.user_id = ?5 AND mine.status IN (${WAITING_JOB_STATUSES})) < COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'maxQueuedPerUser'), ?4))`,
 		)
 		.bind(
 			jobId,
 			pos,
 			t,
-			settings.maxQueuedPerUser,
+			DEFAULT_SETTINGS.maxQueuedPerUser,
 			job.user_id,
 			settings.retryNeedsApproval ? "pending_approval" : "queued",
 		)
