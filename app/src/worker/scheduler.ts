@@ -582,6 +582,9 @@ export async function clearBed(
 		),
 	]);
 	if (hold) ctx.bg(notifyStudent(ctx.env, jobId, "held", ctx.appUrl));
+	// Handed straight over by a technician: a receipt for the student.
+	if (handedOver && job.status === "done" && byUserId !== job.user_id)
+		ctx.bg(notifyStudent(ctx.env, jobId, "collected", ctx.appUrl));
 	ctx.bg(refreshJobMessages(ctx.env, jobId, ctx.appUrl));
 	await tick(ctx);
 	return true;
@@ -678,6 +681,7 @@ export async function handOver(
 		byStudent ? "Picked up by the student." : `Handed to the student by ${byName}.`,
 		{ jobId },
 	).run();
+	if (!byStudent) ctx.bg(notifyStudent(ctx.env, jobId, "collected", ctx.appUrl));
 	ctx.bg(refreshJobMessages(ctx.env, jobId, ctx.appUrl));
 	return true;
 }

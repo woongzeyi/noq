@@ -514,7 +514,8 @@ export type StudentNotice =
 	| "slot_expired"
 	| "removed"
 	| "held"
-	| "requeued";
+	| "requeued"
+	| "collected";
 
 export async function notifyStudent(
 	env: Env,
@@ -601,6 +602,14 @@ export async function notifyStudent(
 					: "",
 				"Ask at the lab if you're not sure why. You can upload it again from the app.",
 			].filter(Boolean),
+		},
+		collected: {
+			subject: `Collected: ${job.title}`,
+			heading: "Your print was handed to you",
+			lines: [
+				`The lab technician handed "${job.title}" to you and marked it collected.`,
+				"If you didn't get it, tell the lab technician.",
+			],
 		},
 		requeued: {
 			subject: `Printing again: ${job.title}`,
