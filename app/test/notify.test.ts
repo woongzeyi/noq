@@ -250,6 +250,14 @@ describe("student and technician notifications", () => {
 			expect(m.attachments?.[0]?.content_id).toBe("plate-preview");
 			expect(m.text).toContain(`https://app.test/jobs/${job.id}`);
 		}
+		// Once it has started, "removed" reads as a cancellation.
+		await env.DB.prepare(`UPDATE jobs SET started_at = ?, progress = 0.4 WHERE id = ?`)
+			.bind(Date.now(), job.id)
+			.run();
+		outbound.length = 0;
+		await notifyStudent(env, job.id, "removed", "https://app.test");
+		expect((outbound[0].body as any).subject).toBe("Cancelled by the lab: Test print");
+		expect((outbound[0].body as any).text).toContain("while it was printing");
 	});
 
 	it("sends technicians a Telegram photo with Approve and Reject buttons, and remembers the message", async () => {

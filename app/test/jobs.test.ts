@@ -133,6 +133,44 @@ describe("approval", () => {
 });
 
 describe("printing, collection and filament", () => {
+	it("lets a technician cancel a print at any stage", async () => {
+		// Printing (simulated): the student can't stop it, the technician can.
+		const running = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await fastForward(running.id, 0.5);
+		expect((await getJob(alice, running.id)).status).toBe("printing");
+		expect((await alice.post(`/jobs/${running.id}/cancel`)).status).toBe(403);
+		expect((await tech.post(`/jobs/${running.id}/cancel`, { reason: "Spaghetti" })).status).toBe(
+			200,
+		);
+		const stopped = await getJob(alice, running.id);
+		expect(stopped).toMatchObject({ status: "cancelled", failureReason: "Spaghetti" });
+		expect(stopped.gramsUsed).toBeGreaterThan(0);
+		// The part is still on the plate, so the printer waits for it to be cleared.
+		const p = await printerByName(tech, stopped.printerName!);
+		expect(p.status).toBe("awaiting_clear");
+		await tech.post(`/printers/${p.id}/clear-bed`);
+
+		// Finished, then called off: the student can't, the technician can.
+		const done = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await fastForward(done.id);
+		expect((await getJob(alice, done.id)).status).toBe("done");
+		expect((await alice.post(`/jobs/${done.id}/cancel`)).status).toBe(403);
+		expect((await tech.post(`/jobs/${done.id}/cancel`)).status).toBe(200);
+		expect((await getJob(alice, done.id)).status).toBe("cancelled");
+		expect((await printerByName(tech, done.printerName!)).status).toBe("awaiting_clear");
+		await tech.post(`/printers/${(await printerByName(tech, done.printerName!)).id}/clear-bed`);
+
+		// Waiting at the lab.
+		const held = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await fastForward(held.id);
+		await getJob(alice, held.id);
+		await tech.post(`/jobs/${held.id}/collect`);
+		expect((await getJob(alice, held.id)).status).toBe("held");
+		expect((await tech.post(`/jobs/${held.id}/cancel`)).status).toBe(200);
+		expect((await getJob(alice, held.id)).status).toBe("cancelled");
+		expect((await tech.post(`/jobs/${held.id}/cancel`)).status).toBe(409);
+	});
+
 	it("holds a print a technician takes off the plate, emails the student, and hands it over later", async () => {
 		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
 		await fastForward(job.id);

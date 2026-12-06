@@ -387,10 +387,18 @@ export async function notifyStudent(
 			],
 		},
 		removed: {
-			subject: `Removed from the queue: ${job.title}`,
-			heading: "Your print was taken out of the queue",
+			subject: job.started_at
+				? `Cancelled by the lab: ${job.title}`
+				: `Removed from the queue: ${job.title}`,
+			heading: job.started_at
+				? "The lab technician cancelled your print"
+				: "Your print was taken out of the queue",
 			lines: [
-				`The lab technician removed "${job.title}" from the queue, so it won't be printed.`,
+				!job.started_at
+					? `The lab technician removed "${job.title}" from the queue, so it won't be printed.`
+					: (job.progress ?? 0) < 1
+						? `The lab technician stopped "${job.title}" while it was printing${where}.`
+						: `The lab technician cancelled "${job.title}" after it finished, so it won't be kept for you to collect.`,
 				job.failure_reason && job.failure_reason !== TECH_REMOVED
 					? `Reason: ${job.failure_reason}`
 					: "",
