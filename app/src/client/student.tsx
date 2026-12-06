@@ -205,7 +205,7 @@ function StatusLine({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boo
 }
 
 /** What the viewer can do with this print. The owner gets everything; a technician viewing someone else's print gets collecting and re-queueing. */
-function JobActions({
+export function JobActions({
 	job: j,
 	isOwner,
 	isTech = false,

@@ -1186,3 +1186,14 @@ body:has(.demo-launcher) main {
 		gap: 0;
 	}
 }
+
+/* Approvals → Needs you: buttons drop under the title on narrow screens. */
+.needs-you-row {
+	flex-wrap: wrap;
+}
+.needs-you-row .grow {
+	min-width: 12rem;
+}
+.needs-you-row .actions {
+	justify-content: flex-end;
+}

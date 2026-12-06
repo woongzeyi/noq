@@ -35,6 +35,7 @@ import {
 	StarIcon,
 	XIcon,
 } from "./lib.tsx";
+import { JobActions } from "./student.tsx";
 
 // ---------------------------------------------------------------- approvals
 
@@ -76,6 +77,7 @@ export function Approvals() {
 							New print requests appear here{"\u00a0"}(and in Telegram, if it's linked).
 						</p>
 					</div>
+					<NeedsYou />
 					<LabGlance />
 				</>
 			) : (
@@ -83,9 +85,51 @@ export function Approvals() {
 					{jobs.map((j) => (
 						<ApprovalCard key={j.id} job={j} onDone={reload} />
 					))}
+					<NeedsYou />
 				</div>
 			)}
 		</div>
+	);
+}
+
+/** What the technician still has to do by hand: start, finish, collect or hand over a print. */
+const NEEDS_YOU: Record<string, (j: JobSummary) => string | null> = {
+	assigned: (j) => (j.printerMode === "tech_manual" ? `Start it on ${j.printerName}` : null),
+	printing: (j) =>
+		j.printerMode === "tech_manual" ? `Printing on ${j.printerName}: mark it when it ends` : null,
+	done: (j) =>
+		`Finished on ${j.printerName ?? "the printer"}: hand it over or take it off the plate`,
+	held: () => "Waiting at the lab: hand it over when the student comes",
+};
+
+function NeedsYou() {
+	const { data, reload } = usePoll<{ jobs: JobSummary[] }>(
+		"/jobs?scope=all&status=assigned,printing,done,held",
+		8000,
+	);
+	const jobs = (data?.jobs ?? [])
+		.map((j) => ({ j, what: NEEDS_YOU[j.status]?.(j) ?? null }))
+		.filter((x): x is { j: JobSummary; what: string } => !!x.what)
+		.sort((a, b) => a.j.updatedAt - b.j.updatedAt);
+	if (!jobs.length) return null;
+	return (
+		<section>
+			<h2 className="section-title">Needs you ({jobs.length})</h2>
+			<div className="list">
+				{jobs.map(({ j, what }) => (
+					<div key={j.id} className="list-row needs-you-row">
+						<Preview job={j} size="sm" />
+						<Link to={`/jobs/${j.id}`} className="grow">
+							<div className="row-title">{j.title}</div>
+							<div className="muted small">
+								{j.ownerName} · {what}
+							</div>
+						</Link>
+						<JobActions job={j} isOwner={false} isTech onChange={reload} />
+					</div>
+				))}
+			</div>
+		</section>
 	);
 }
 
