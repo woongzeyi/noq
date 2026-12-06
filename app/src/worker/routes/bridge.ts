@@ -59,27 +59,30 @@ bridge.post("/commands/:id/result", async (c) => {
 		.bind(ok ? "done" : "error", error ?? null, now(), cmd.id)
 		.run();
 	if (!ok && cmd.type === "start" && cmd.job_id) {
-		// Assigned jobs retain their waiting slot, so this can return to the same queue.
-		await c.env.DB.batch([
-			c.env.DB.prepare(
-				`UPDATE jobs SET status = 'queued', printer_id = NULL, spool_id = NULL, updated_at = ?1 WHERE id = ?2 AND printer_id = ?3 AND status = 'assigned'`,
-			).bind(now(), cmd.job_id, cmd.printer_id),
-			c.env.DB.prepare(
-				`UPDATE printers SET status = 'offline', current_job_id = NULL WHERE id = ? AND current_job_id = ? AND status = 'reserved'`,
-			).bind(cmd.printer_id, cmd.job_id),
-			eventStmt(
-				c.env.DB,
-				"dispatch_failed",
-				`Couldn't send the print to the printer: ${error ?? "unknown error"}. Printer set offline.`,
-				{
-					jobId: cmd.job_id,
-					printerId: cmd.printer_id,
-				},
-			),
-		]);
+		await returnFailedStart(c.env.DB, cmd.job_id, cmd.printer_id, error);
 	}
 	return c.json({ ok: true });
 });
+
+/** A failed start keeps the job's approval, queue position and waiting slot. */
+async function returnFailedStart(db: D1Database, jobId: string, printerId: string, error?: string) {
+	const [returned] = await db.batch([
+		db.prepare(
+			`UPDATE printers SET status = 'offline', current_job_id = NULL
+			 WHERE id = ?2 AND current_job_id = ?1 AND status = 'reserved'
+			   AND EXISTS (SELECT 1 FROM jobs WHERE id = ?1 AND printer_id = ?2 AND status = 'assigned')`,
+		).bind(jobId, printerId),
+		db.prepare(
+			`UPDATE jobs SET status = 'queued', printer_id = NULL, spool_id = NULL, updated_at = ?3
+			 WHERE id = ?1 AND printer_id = ?2 AND status = 'assigned' AND changes() = 1`,
+		).bind(jobId, printerId, now()),
+	]);
+	if (returned?.meta.changes)
+		await eventStmt(db, "dispatch_failed",
+			`The printer couldn't start: ${error ?? "unknown error"}. Job returned to the queue and printer set offline.`,
+			{ jobId, printerId },
+		).run();
+}
 
 /** The .3mf for a start command. */
 bridge.get("/jobs/:id/file", async (c) => {
@@ -124,7 +127,9 @@ bridge.post("/status", async (c) => {
 	const ctx = ctxOf(c);
 	const progress = Math.max(0, Math.min(1, (s.progress || 0) / 100));
 	const state = (s.state || "").toUpperCase();
-	if (["RUNNING", "PAUSE"].includes(state) && job.status === "assigned") {
+	if (state === "FAILED" && job.status === "assigned" && s.jobId === job.id) {
+		await returnFailedStart(db, job.id, printer.id, s.error);
+	} else if (state === "RUNNING" && job.status === "assigned") {
 		await startPrinting(ctx, job.id, "printer reported it started");
 	}
 	if (state === "RUNNING" || state === "PAUSE") {
