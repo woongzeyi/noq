@@ -26,7 +26,6 @@ import {
 	handOver,
 	requestStop,
 	requeue,
-	returnToQueueStatus,
 	startPrinting,
 	tick,
 	waitingReasons,
@@ -59,7 +58,7 @@ jobs.post("/upload", async (c) => {
 	// Unsubmitted uploads don't count toward the waiting limit: students can't see them, and the limit is
 	// enforced again on submit. Uploading is refused early only when the student couldn't submit anyway.
 	const waiting = await c.env.DB.prepare(
-		`SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND status IN ('pending_approval','queued')`,
+		`SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND status IN ('pending_approval','queued','assigned','slot_offered')`,
 	)
 		.bind(user.id)
 		.first<{ n: number }>();
@@ -161,7 +160,7 @@ jobs.post("/:id/submit", async (c) => {
 	const settings = await getSettings(c.env.DB);
 	if (user.role !== "technician") {
 		const waiting = await c.env.DB.prepare(
-			`SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND status IN ('pending_approval','queued')`,
+			`SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND status IN ('pending_approval','queued','assigned','slot_offered')`,
 		)
 			.bind(user.id)
 			.first<{ n: number }>();
@@ -180,7 +179,7 @@ jobs.post("/:id/submit", async (c) => {
 	const res = await c.env.DB.prepare(
 		`UPDATE jobs SET status = 'pending_approval', title = ?2, note = ?3, queue_pos = ?4, updated_at = ?5
 		 WHERE id = ?1 AND status = 'draft'
-		   AND (?6 = 1 OR (SELECT COUNT(*) FROM jobs WHERE user_id = ?7 AND status IN ('pending_approval','queued')) < ?8)`,
+		   AND (?6 = 1 OR (SELECT COUNT(*) FROM jobs WHERE user_id = ?7 AND status IN ('pending_approval','queued','assigned','slot_offered')) < ?8)`,
 	)
 		.bind(
 			job.id,
@@ -562,16 +561,15 @@ jobs.post("/:id/decline-slot", async (c) => {
 	if (!job || !isOwner || job.status !== "slot_offered")
 		return c.json({ error: "No slot to decline." }, 409);
 	const t = now();
-	const settings = await getSettings(c.env.DB);
 	await c.env.DB.batch([
 		c.env.DB.prepare(
-			`UPDATE jobs SET status = ${returnToQueueStatus}, printer_id = NULL, spool_id = NULL, slot_expires_at = NULL, queue_pos = ?2, updated_at = ?2
-			 WHERE id = ?3 AND status = 'slot_offered'`,
-		).bind(settings.maxQueuedPerUser, t, job.id),
+			`UPDATE jobs SET status = 'queued', printer_id = NULL, spool_id = NULL, slot_expires_at = NULL, queue_pos = ?1, updated_at = ?1
+			 WHERE id = ?2 AND status = 'slot_offered'`,
+		).bind(t, job.id),
 		c.env.DB.prepare(
 			`UPDATE printers SET status = 'idle', current_job_id = NULL WHERE id = ? AND current_job_id = ?`,
 		).bind(job.printer_id, job.id),
-		eventStmt(c.env.DB, "slot_declined", "Slot declined. The print returns to the queue if there is room, or is cancelled and can be retried.", {
+		eventStmt(c.env.DB, "slot_declined", "Slot declined; moved to the back of the queue.", {
 			jobId: job.id,
 		}),
 	]);
