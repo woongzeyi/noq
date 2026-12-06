@@ -21,8 +21,6 @@ import { ctxOf } from "./ctx.ts";
 import type { JobEvent } from "../../shared/types.ts";
 
 const MAX_UPLOAD = 60 * 1024 * 1024;
-/** How long an unsubmitted upload counts towards the per-student limit. */
-const DRAFT_COUNTS_MS = 60 * 60_000;
 
 export const jobs = new Hono<AppEnv>();
 jobs.use(requireUser);
@@ -41,19 +39,17 @@ jobs.post("/upload", async (c) => {
 
 	const settings = await getSettings(c.env.DB);
 	const limit = user.role === "technician" ? Infinity : settings.maxQueuedPerUser;
-	// The per-student limit covers uploads (drafts), submissions and retries alike. Drafts count only for an
-	// hour: students can't see or delete them, so an abandoned upload mustn't block them for good.
-	const draftsSince = now() - DRAFT_COUNTS_MS;
+	// The per-student limit counts only jobs actually waiting: pending_approval and queued.
+	// Drafts, withdrawn/cancelled, rejected, failed and collected prints don't count.
 	const inProgress = await c.env.DB.prepare(
-		`SELECT COUNT(*) AS n FROM jobs
-		 WHERE user_id = ? AND (status IN ('pending_approval','queued') OR (status = 'draft' AND created_at > ?))`,
+		`SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND status IN ('pending_approval','queued')`,
 	)
-		.bind(user.id, draftsSince)
+		.bind(user.id)
 		.first<{ n: number }>();
 	if ((inProgress?.n ?? 0) >= limit)
 		return c.json(
 			{
-				error: `You already have ${inProgress!.n} print${inProgress!.n === 1 ? "" : "s"} uploaded or waiting. The limit is ${settings.maxQueuedPerUser}; submit or withdraw one before adding another, or wait an hour for an unsubmitted upload to stop counting.`,
+				error: `You already have ${inProgress!.n} print${inProgress!.n === 1 ? "" : "s"} waiting. The limit is ${settings.maxQueuedPerUser}; submit or withdraw one before adding another.`,
 			},
 			429,
 		);
@@ -91,7 +87,7 @@ jobs.post("/upload", async (c) => {
 		   material, color_hex, printer_model, filaments, ai, status, created_at, updated_at)
 		 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'draft', ?16, ?17
 		 WHERE (SELECT COUNT(*) FROM jobs
-		        WHERE user_id = ?2 AND (status IN ('pending_approval','queued') OR (status = 'draft' AND created_at > ?19))) < ?18`,
+		        WHERE user_id = ?2 AND status IN ('pending_approval','queued')) < ?18`,
 	)
 		.bind(
 			id,
@@ -112,13 +108,12 @@ jobs.post("/upload", async (c) => {
 			t,
 			t,
 			user.role === "technician" ? Number.MAX_SAFE_INTEGER : settings.maxQueuedPerUser,
-			draftsSince,
 		)
 		.run();
 	if (!inserted.meta.changes)
 		return c.json(
 			{
-				error: `The per-student limit is ${settings.maxQueuedPerUser} uploads/waits. Finish or withdraw one first.`,
+				error: `The per-student limit is ${settings.maxQueuedPerUser} waiting prints. Finish or withdraw one first.`,
 			},
 			429,
 		);
@@ -205,9 +200,10 @@ jobs.get("/", async (c) => {
 				);
 		rows = (await q.all<JobJoinRow>()).results;
 	} else {
+		// Students don't see records they've deleted; technicians' views keep everything for audit.
 		rows = (
 			await c.env.DB.prepare(
-				`${JOB_SELECT} WHERE j.user_id = ? AND j.status != 'draft' ORDER BY j.created_at DESC LIMIT 100`,
+				`${JOB_SELECT} WHERE j.user_id = ? AND j.status != 'draft' AND j.deleted_by_owner = 0 ORDER BY j.created_at DESC LIMIT 100`,
 			)
 				.bind(user.id)
 				.all<JobJoinRow>()
@@ -260,6 +256,38 @@ jobs.get("/:id/file", async (c) => {
 			"content-disposition": `attachment; filename="${job.filename.replace(/"/g, "")}"`,
 		},
 	});
+});
+
+/** Student deletes a finished/collected, withdrawn or rejected record from their own view.
+ *  Soft hide only: the job, its events and any usage rows stay for the technician's audit,
+ *  and a printer still holding the plate is untouched (the job stays visible until collected). */
+jobs.post("/:id/delete", async (c) => {
+	const user = c.get("user")!;
+	const job = await getJob(c.env.DB, c.req.param("id"));
+	if (!job || job.user_id !== user.id) return c.json({ error: "Not found." }, 404);
+	const deletable =
+		job.status === "collected" ||
+		job.status === "rejected" ||
+		(job.status === "cancelled" && job.grams_used === null) || // withdrawn before printing
+		(job.status === "cancelled" && !!job.collected_at); // stopped, plate already cleared
+	if (!deletable)
+		return c.json(
+			{ error: "Only collected, withdrawn or rejected prints can be removed from your history." },
+			409,
+		);
+	// A done job that hasn't been collected yet can't be hidden: someone must clear the plate.
+	if (job.status === "cancelled" && job.grams_used !== null && !job.collected_at)
+		return c.json({ error: "Clear the plate first — the printer is still waiting." }, 409);
+	const res = await c.env.DB.prepare(
+		`UPDATE jobs SET deleted_by_owner = 1, updated_at = ? WHERE id = ? AND deleted_by_owner = 0`,
+	)
+		.bind(now(), job.id)
+		.run();
+	if (!res.meta.changes) return c.json({ error: "Already removed." }, 409);
+	await eventStmt(c.env.DB, "deleted_by_owner", "Removed from the student's history.", {
+		jobId: job.id,
+	}).run();
+	return c.json({ ok: true });
 });
 
 // ---------------------------------------------------------------- technician decisions
@@ -322,71 +350,36 @@ jobs.post("/:id/reject", requireTech, async (c) => {
 	return ok ? c.json({ ok }) : c.json({ error: "This job isn't waiting for approval." }, 409);
 });
 
-/** Technician: move a queued job up, down, or to the top. "top" is reversible with "undo_top". */
+/** Technician: move a queued job up or down one place. The old Top/Undo Top boost was removed —
+ *  a stale client calling it gets 409 instead of boosting anything. */
 jobs.post("/:id/priority", requireTech, async (c) => {
-	const { action } = await c.req.json<{ action: "top" | "up" | "down" | "normal" | "undo_top" }>();
+	const { action } = await c.req.json<{ action: "up" | "down" | "top" | "undo_top" | "normal" }>();
 	const id = c.req.param("id");
+	if (action !== "up" && action !== "down")
+		return c.json({ error: "Only up and down moves are supported." }, 409);
 	const db = c.env.DB;
 	const { results } = await db
-		.prepare(
-			`SELECT id, priority, queue_pos, previous_priority, previous_queue_pos FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`,
-		)
-		.all<{
-			id: string;
-			priority: number;
-			queue_pos: number;
-			previous_priority: number | null;
-			previous_queue_pos: number | null;
-		}>();
+		.prepare(`SELECT id, priority, queue_pos FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`)
+		.all<{ id: string; priority: number; queue_pos: number }>();
 	const i = results.findIndex((r) => r.id === id);
 	if (i < 0) return c.json({ error: "Only queued jobs can be moved." }, 409);
 	const me = results[i]!;
-	if (action === "top") {
-		const top = results[0]!;
-		// Repeated Top on an already-boosted job is a no-op: the conditional UPDATE keeps the
-		// original pre-boost spot intact even if two technicians (or double-taps) race.
-		await db
-			.prepare(
-				`UPDATE jobs SET priority = ?, queue_pos = ?, previous_priority = ?, previous_queue_pos = ?
-				 WHERE id = ? AND status = 'queued' AND previous_priority IS NULL`,
-			)
-			.bind(top.priority + 1, me.queue_pos, me.priority, me.queue_pos, id)
-			.run();
-	} else if (action === "undo_top") {
-		// Only reverses a boost; a job that was never boosted keeps its current spot.
-		if (me.previous_priority === null) {
-			return c.json({ error: "This job hasn't been moved to the top." }, 409);
-		}
-		// Restores the job's own pre-Top priority/position, whatever other jobs were boosted
-		// since; the guard stops a concurrent second Undo from doing anything.
-		await db
-			.prepare(
-				`UPDATE jobs SET priority = previous_priority, queue_pos = previous_queue_pos,
-				   previous_priority = NULL, previous_queue_pos = NULL
-				 WHERE id = ? AND previous_priority IS NOT NULL`,
-			)
-			.bind(id)
-			.run();
-	} else if (action === "normal") {
-		await db
-			.prepare(
-				`UPDATE jobs SET priority = 0, previous_priority = NULL, previous_queue_pos = NULL WHERE id = ?`,
-			)
-			.bind(id)
-			.run();
-	} else {
-		const other = results[action === "up" ? i - 1 : i + 1];
-		if (other) {
-			// Swap places (priority and position) with the neighbour.
-			await db.batch([
-				db
-					.prepare(`UPDATE jobs SET priority = ?, queue_pos = ? WHERE id = ?`)
-					.bind(other.priority, other.queue_pos, me.id),
-				db
-					.prepare(`UPDATE jobs SET priority = ?, queue_pos = ? WHERE id = ?`)
-					.bind(me.priority, me.queue_pos, other.id),
-			]);
-		}
+	const other = results[action === "up" ? i - 1 : i + 1];
+	if (other) {
+		// Swap places (priority and position) with the neighbour, clearing any stale
+		// pre-removal boost metadata so the moved job is no longer flagged as boosted.
+		await db.batch([
+			db
+				.prepare(
+					`UPDATE jobs SET priority = ?, queue_pos = ?, previous_priority = NULL, previous_queue_pos = NULL WHERE id = ?`,
+				)
+				.bind(other.priority, other.queue_pos, me.id),
+			db
+				.prepare(
+					`UPDATE jobs SET priority = ?, queue_pos = ?, previous_priority = NULL, previous_queue_pos = NULL WHERE id = ?`,
+				)
+				.bind(me.priority, me.queue_pos, other.id),
+		]);
 	}
 	await tick(ctxOf(c));
 	return c.json({ ok: true });
