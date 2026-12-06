@@ -39,7 +39,7 @@ Email, Telegram and the ILMU check are off locally; each switches on only where 
 Checks to run before pushing:
 
 ```sh
-npm test             # 120 unit and integration tests, about 4 s (see app/test/README.md)
+npm test             # 127 unit and integration tests, about 4 s (see app/test/README.md)
 npm run typecheck    # Worker and React types
 npm run build        # production build
 ```
@@ -139,7 +139,7 @@ BRANCH_DB_NAME=jom-bina-<branch>-db BRANCH_DB_ID=<uuid> npx cf previews deploy -
 
 ## Automatic printing (bridge)
 
-See [bridge/README.md](bridge/README.md).
+See [bridge/README.md](bridge/README.md): it has a step-by-step checklist for the first day on real printers, with `--check` and `--test-print` modes for finding problems.
 
 ## How the pieces fit
 

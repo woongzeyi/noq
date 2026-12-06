@@ -1,2 +1,5 @@
 config.toml
 __pycache__/
+.pytest_cache/
+bridge-state.json
+*.log

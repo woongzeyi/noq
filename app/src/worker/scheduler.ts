@@ -30,6 +30,8 @@ export interface Ctx {
 }
 
 const BRIDGE_STALE_MS = 2 * 60_000;
+/** How long an automatic printer's bridge can be silent mid-print before the technicians hear. */
+const QUIET_BRIDGE_MS = 5 * 60_000;
 const MYT_OFFSET_MIN = 8 * 60; // Malaysia is UTC+8, no daylight saving
 
 // ---------------------------------------------------------------- tick
@@ -43,6 +45,7 @@ export async function tick(ctx: Ctx): Promise<void> {
 		 WHERE pending_mode IS NOT NULL AND status IN ('idle','offline','awaiting_clear')`,
 	).run();
 	await advanceRunning(ctx, settings);
+	await warnQuietBridges(ctx);
 	await expireSlots(ctx);
 	await assignQueued(ctx, settings);
 }
@@ -78,6 +81,45 @@ async function advanceRunning(ctx: Ctx, settings: Settings): Promise<void> {
 				.bind(progress, job.id)
 				.run();
 		}
+	}
+}
+
+/**
+ * An automatic printer with a print on it whose bridge laptop has gone quiet (closed lid, Wi-Fi
+ * dropped): the print may carry on, but nobody will hear when it ends. Tell the technicians once.
+ */
+async function warnQuietBridges(ctx: Ctx): Promise<void> {
+	const db = ctx.env.DB;
+	const t = now();
+	const { results } = await db
+		.prepare(
+			`SELECT p.id, p.name, p.current_job_id, p.last_seen_at FROM printers p
+			 WHERE p.mode = 'auto' AND p.status IN ('reserved','printing') AND p.current_job_id IS NOT NULL
+			   AND p.last_seen_at IS NOT NULL AND p.last_seen_at < ?`,
+		)
+		.bind(t - QUIET_BRIDGE_MS)
+		.all<{ id: string; name: string; current_job_id: string; last_seen_at: number }>();
+	for (const p of results) {
+		const key = `bridge_quiet:${p.id}`;
+		const claimed = await db
+			.prepare(
+				`INSERT INTO meta (key, value) VALUES (?, ?)
+				 ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE meta.value != excluded.value
+				 RETURNING key`,
+			)
+			.bind(key, String(p.last_seen_at))
+			.first();
+		if (!claimed) continue; // already warned about this silence
+		ctx.bg(
+			notifyTechnicians(
+				ctx.env,
+				"printerProblem",
+				`Lost touch with ${p.name}`,
+				p.current_job_id,
+				`The bridge laptop for ${p.name} hasn't checked in for ${Math.round((t - p.last_seen_at) / 60_000)} minutes. The print may still be going, but the app can't see it. Check the laptop is awake and on the network.`,
+				ctx.appUrl,
+			),
+		);
 	}
 }
 
@@ -431,6 +473,22 @@ export async function finishJob(
 					`UPDATE bridge_commands SET status = 'cancelled', updated_at = ? WHERE job_id = ? AND status = 'pending'`,
 				)
 				.bind(t, jobId),
+			// Assigned to an automatic printer and the bridge already has this attempt's start (it may be
+			// uploading, or the printer warming up before it reports): send a stop as well, so the printer
+			// doesn't print a cancelled job. The bridge only stops it if the printer is on this job.
+			...(job.status === "assigned"
+				? [
+						db
+							.prepare(
+								`INSERT INTO bridge_commands (id, printer_id, job_id, type, status, created_at, updated_at)
+								 SELECT ?, printer_id, job_id, 'stop', 'pending', ?, ? FROM (
+								   SELECT printer_id, job_id, status FROM bridge_commands
+								   WHERE job_id = ? AND type = 'start' ORDER BY created_at DESC LIMIT 1
+								 ) WHERE status IN ('sent','done')`,
+							)
+							.bind(newId("c_"), t, t, jobId),
+					]
+				: []),
 			eventStmt(db, "cancelled", reason ? `Cancelled: ${reason}` : "Cancelled.", { jobId }),
 		]);
 		ctx.bg(refreshJobMessages(ctx.env, jobId, ctx.appUrl));
