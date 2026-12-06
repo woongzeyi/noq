@@ -22,7 +22,7 @@ import { resetDemo } from "../demo.ts";
 import { tick, usageSeconds7d } from "../scheduler.ts";
 import { ctxOf } from "./ctx.ts";
 
-const MODES: PrinterMode[] = ["auto", "tech_manual", "student_self", "simulated"];
+const MODES: PrinterMode[] = ["auto", "tech_manual", "student_self", "simulated", "collection_test"];
 
 export const admin = new Hono<AppEnv>();
 
