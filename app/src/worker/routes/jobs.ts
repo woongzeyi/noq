@@ -4,7 +4,9 @@ import { Hono, type Context } from "hono";
 import { requireName, requireTech, requireUser, type AppEnv } from "../auth.ts";
 import { ruleCheck } from "../ai.ts";
 import {
+	DEFAULT_SETTINGS,
 	JOB_SELECT,
+	WAITING_JOB_STATUSES,
 	eventStmt,
 	getJob,
 	getSettings,
@@ -58,7 +60,7 @@ jobs.post("/upload", async (c) => {
 	// Unsubmitted uploads don't count toward the waiting limit: students can't see them, and the limit is
 	// enforced again on submit. Uploading is refused early only when the student couldn't submit anyway.
 	const waiting = await c.env.DB.prepare(
-		`SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND status IN ('pending_approval','queued','assigned','slot_offered')`,
+		`SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND status IN (${WAITING_JOB_STATUSES})`,
 	)
 		.bind(user.id)
 		.first<{ n: number }>();
@@ -157,29 +159,12 @@ jobs.post("/:id/submit", async (c) => {
 	if (!job || job.user_id !== user.id) return c.json({ error: "Not found." }, 404);
 	if (job.status !== "draft") return c.json({ error: "Already submitted." }, 409);
 
-	const settings = await getSettings(c.env.DB);
-	if (user.role !== "technician") {
-		const waiting = await c.env.DB.prepare(
-			`SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND status IN ('pending_approval','queued','assigned','slot_offered')`,
-		)
-			.bind(user.id)
-			.first<{ n: number }>();
-		if ((waiting?.n ?? 0) >= settings.maxQueuedPerUser)
-			return c.json(
-				{
-					error: `You already have ${waiting!.n} print${waiting!.n === 1 ? "" : "s"} waiting. The limit is ${settings.maxQueuedPerUser}; submit this one after one of them starts.`,
-				},
-				429,
-			);
-	}
-
 	const t = now();
-	// The limit check is inside the UPDATE so two concurrent submits can't both slip past
-	// the friendly check above and exceed the limit.
+	// Read the saved limit and count waiting jobs in the same UPDATE as admission.
 	const res = await c.env.DB.prepare(
 		`UPDATE jobs SET status = 'pending_approval', title = ?2, note = ?3, queue_pos = ?4, updated_at = ?5
 		 WHERE id = ?1 AND status = 'draft'
-		   AND (?6 = 1 OR (SELECT COUNT(*) FROM jobs WHERE user_id = ?7 AND status IN ('pending_approval','queued','assigned','slot_offered')) < ?8)`,
+		   AND (?6 = 1 OR (SELECT COUNT(*) FROM jobs WHERE user_id = ?7 AND status IN (${WAITING_JOB_STATUSES})) < COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'maxQueuedPerUser'), ?8))`,
 	)
 		.bind(
 			job.id,
@@ -189,13 +174,14 @@ jobs.post("/:id/submit", async (c) => {
 			t,
 			user.role === "technician" ? 1 : 0,
 			user.id,
-			user.role === "technician" ? Number.MAX_SAFE_INTEGER : settings.maxQueuedPerUser,
+			DEFAULT_SETTINGS.maxQueuedPerUser,
 		)
 		.run();
 	if (!res.meta.changes) {
 		// Distinguish "already submitted" from "limit hit just now".
 		const now2 = await getJob(c.env.DB, job.id);
 		if (now2 && now2.status !== "draft") return c.json({ error: "Already submitted." }, 409);
+		const settings = await getSettings(c.env.DB);
 		return c.json(
 			{
 				error: `You already have ${settings.maxQueuedPerUser} prints waiting; submit this one after one of them starts.`,
