@@ -32,6 +32,8 @@ import {
 	stockLevel,
 	toast,
 	usePoll,
+	StarIcon,
+	XIcon,
 } from "./lib.tsx";
 
 // ---------------------------------------------------------------- approvals
@@ -686,12 +688,22 @@ export function Queue() {
 							</Link>
 							<div className="actions tight">
 								{j.wasBoosted ? (
-									<ActionButton kind="ghost" onClick={move(j, "undo_top")}>
-										Undo Top
+									<ActionButton
+										kind="ghost"
+										className="icon-btn starred"
+										label="Undo priority (back to its old place)"
+										onClick={move(j, "undo_top")}
+									>
+										<StarIcon filled />
 									</ActionButton>
 								) : (
-									<ActionButton kind="ghost" onClick={move(j, "top")}>
-										Top
+									<ActionButton
+										kind="ghost"
+										className="icon-btn"
+										label="Prioritise (move to the top)"
+										onClick={move(j, "top")}
+									>
+										<StarIcon />
 									</ActionButton>
 								)}
 								<ActionButton kind="ghost" onClick={move(j, "up")}>
@@ -701,11 +713,13 @@ export function Queue() {
 									↓
 								</ActionButton>
 								<button
-									className="btn btn-ghost"
+									className="btn btn-ghost icon-btn"
+									aria-label="Remove from the queue"
+									title="Remove from the queue"
 									aria-expanded={removing === j.id}
 									onClick={() => (setRemoving(removing === j.id ? null : j.id), setReason(""))}
 								>
-									Remove…
+									<XIcon />
 								</button>
 							</div>
 							{removing === j.id && (
