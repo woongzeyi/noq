@@ -136,6 +136,29 @@ describe("ILMU check", () => {
 		});
 	});
 
+	it("tries ILMU a second time before giving up", async () => {
+		let calls = 0;
+		responders.set("api.ilmu.ai", () =>
+			++calls === 1
+				? new Response("overloaded", { status: 503 })
+				: Response.json({
+						choices: [
+							{
+								message: {
+									content: JSON.stringify({
+										technician: { summary: "Second try.", warnings: [] },
+										student: { summary: "Second try for you.", warnings: [] },
+									}),
+								},
+							},
+						],
+					}),
+		);
+		const r = await prePrintCheck(env, parse3mf(make3mf()), "x.3mf");
+		expect(calls).toBe(2);
+		expect(r).toMatchObject({ source: "ilmu", summary: "Second try." });
+	});
+
 	it("falls back to the rule checks when ILMU returns an error", async () => {
 		responders.set("api.ilmu.ai", () => new Response("overloaded", { status: 503 }));
 		const r = await prePrintCheck(env, parse3mf(make3mf({ seconds: 7 * 3600 })), "x.3mf");

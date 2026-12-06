@@ -2,7 +2,7 @@
 
 import { Hono, type Context } from "hono";
 import { requireName, requireTech, requireUser, type AppEnv } from "../auth.ts";
-import { prePrintCheck } from "../ai.ts";
+import { ruleCheck } from "../ai.ts";
 import {
 	JOB_SELECT,
 	eventStmt,
@@ -31,7 +31,7 @@ import {
 } from "../scheduler.ts";
 import { NotSlicedError, parse3mf } from "../threemf.ts";
 import { audienceOf, ctxOf } from "./ctx.ts";
-import type { JobEvent } from "../../shared/types.ts";
+import type { AiCheck, JobEvent } from "../../shared/types.ts";
 
 const MAX_UPLOAD = 60 * 1024 * 1024;
 /** How long an unsubmitted upload counts towards the per-student limit. */
@@ -91,7 +91,9 @@ jobs.post("/upload", async (c) => {
 			httpMetadata: { contentType: "image/png" },
 		});
 
-	const ai = await prePrintCheck(c.env, parsed, file.name);
+	// Rules now, so the page shows at once; ILMU's version replaces them in the background.
+	const { rules, askAi } = await ruleCheck(c.env, parsed, file.name);
+	const ai: AiCheck = askAi ? { ...rules, pending: true } : rules;
 	const t = now();
 	const title = (parsed.objectNames[0] || file.name.replace(/\.gcode\.3mf$|\.3mf$/i, "")).slice(
 		0,
@@ -134,6 +136,14 @@ jobs.post("/upload", async (c) => {
 				error: `The per-student limit is ${settings.maxQueuedPerUser} uploads/waits. Finish or withdraw one first.`,
 			},
 			429,
+		);
+	if (askAi)
+		c.executionCtx.waitUntil(
+			askAi().then((done) =>
+				c.env.DB.prepare(`UPDATE jobs SET ai = ? WHERE id = ?`)
+					.bind(JSON.stringify(done), id)
+					.run(),
+			),
 		);
 	return c.json({ job: jobFromRow((await getJob(c.env.DB, id))!, null, audienceOf(c)) });
 });

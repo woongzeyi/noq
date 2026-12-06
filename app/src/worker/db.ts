@@ -251,11 +251,15 @@ export type JobJoinRow = JobRow & {
 export type Audience = "technician" | "student";
 
 /** The pre-print check as this viewer should see it: students get the version written for them. */
-function aiFor(raw: string | null, audience: Audience): AiCheck | null {
+function aiFor(raw: string | null, createdAt: number, audience: Audience): AiCheck | null {
 	const ai = safeJson<AiCheck | null>(raw, null);
 	if (!ai) return null;
-	const { forStudent, ...tech } = ai;
-	return audience === "student" && forStudent ? { source: ai.source, ...forStudent } : tech;
+	const { forStudent, pending, ...tech } = ai;
+	// The background check gives up within about 25 s; a flag older than a minute means it was cut off.
+	const stillPending = pending && now() - createdAt < 60_000 ? { pending: true } : {};
+	return audience === "student" && forStudent
+		? { source: ai.source, ...forStudent, ...stillPending }
+		: { ...tech, ...stillPending };
 }
 
 export function jobFromRow(
@@ -278,7 +282,7 @@ export function jobFromRow(
 		printerModel: r.printer_model,
 		filaments: safeJson<FilamentUse[]>(r.filaments, []),
 		hasPreview: !!r.preview_key,
-		ai: aiFor(r.ai, audience),
+		ai: aiFor(r.ai, r.created_at, audience),
 		note: r.note,
 		printerId: r.printer_id,
 		printerName: r.printer_name,

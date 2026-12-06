@@ -30,8 +30,15 @@ beforeEach(async () => {
 
 describe("upload", () => {
 	it("shows students the pre-print check written for them, and technicians theirs", async () => {
+		// The upload answers at once with the rule check; ILMU's version follows in the background.
 		const up = await alice.upload(A1_WHITE());
-		expect(up.data.job.ai).toEqual({
+		expect(up.data.job.ai).toMatchObject({ source: "rules", pending: true });
+		let later = up.data.job.ai;
+		for (let i = 0; i < 50 && later.pending; i++) {
+			await new Promise((r) => setTimeout(r, 20));
+			later = (await alice.get(`/jobs/${up.data.job.id}`)).data.job.ai;
+		}
+		expect(later).toEqual({
 			source: "ilmu",
 			summary: "Your print looks good.",
 			warnings: ["Tip for you."],
@@ -65,7 +72,7 @@ describe("upload", () => {
 			material: "PLA",
 			printerModel: "A1",
 			hasPreview: true,
-			ai: { source: "ilmu" },
+			ai: { source: "rules", pending: true },
 		});
 		const id = up.data.job.id;
 		const preview = await alice.raw(`/api/jobs/${id}/preview`);
