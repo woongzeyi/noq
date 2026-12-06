@@ -31,6 +31,8 @@ export interface Printer {
 	bedClear: boolean;
 	currentJobId: string | null;
 	spool: Spool | null;
+	/** Set by a lab-wide mode change while this printer was busy; applied when its print ends. */
+	pendingMode: PrinterMode | null;
 	lastSeenAt: number | null; // auto mode: last status from the bridge
 	usageSeconds7d: number;
 	currentJob: JobSummary | null;
@@ -129,8 +131,15 @@ export interface Settings {
 	slotWindowMinutes: number; // student self-print: time to start the print
 	openingHours: { enabled: boolean; open: string; close: string }; // "08:00", "18:00", Malaysia time
 	simSpeed: number; // simulated printers: how many times faster than real time
-	approvalMode: "every_job"; // "auto-approve small jobs" can be added later
+	/** Ask ILMU for a summary on upload. Off: rule-based warnings only. Every print still needs approval. */
+	aiCheck: boolean;
+	/** Which Telegram alerts technicians get. New print requests always arrive. */
+	techAlerts: Record<TechAlert, boolean>;
+	/** "Print again" after a failure goes back to a technician for approval instead of straight into the queue. */
+	retryNeedsApproval: boolean;
 }
+
+export type TechAlert = "manualStart" | "done" | "failed" | "lowFilament";
 
 export interface UsageStats {
 	perPrinter: { printerId: string; name: string; seconds7d: number; grams7d: number }[];

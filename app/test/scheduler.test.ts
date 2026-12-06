@@ -199,11 +199,13 @@ describe("automatic mode (bridge)", () => {
 	};
 
 	beforeEach(async () => {
-		await onlyPrinters(tech, ["A1 #1"], "auto");
-		printerId = (await printerByName(tech, "A1 #1")).id;
 		const created = await tech.post("/bridges", { name: "Lab laptop" });
 		token = created.data.token;
 		expect(token).toMatch(/^bridge_/);
+		// Automatic can only be chosen once a bridge laptop has connected.
+		expect((await bridge("/poll", { printers: [] })).status).toBe(200);
+		await onlyPrinters(tech, ["A1 #1"], "auto");
+		printerId = (await printerByName(tech, "A1 #1")).id;
 	});
 
 	it("turns away a bridge with an unknown token", async () => {

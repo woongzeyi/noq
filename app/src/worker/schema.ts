@@ -2,7 +2,7 @@
 // has to run a migration step when deploying. Bump SCHEMA_VERSION and append
 // statements when the schema changes.
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA = [
 	`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -139,4 +139,6 @@ export const SCHEMA = [
 	// v3: remembered queue spot before a "Top" boost, so the boost can be undone.
 	`ALTER TABLE jobs ADD COLUMN previous_priority INTEGER`,
 	`ALTER TABLE jobs ADD COLUMN previous_queue_pos REAL`,
+	// v4: a lab-wide mode change waits for busy printers to finish their print.
+	`ALTER TABLE printers ADD COLUMN pending_mode TEXT`,
 ];

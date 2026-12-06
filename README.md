@@ -8,12 +8,13 @@ Built for the **ILMUcode: Jom Bina Hackathon 2026**. Design and decisions: [docs
 
 ## What it does
 
-- **Students** sign in with a link emailed to their Monash address (`@student.monash.edu` or `@monash.edu`) and confirm their name the first time. They drop in a sliced `.3mf` and see the print time, filament and a picture of the plate, with warnings from the pre-print check (rules plus ILMU's AI). Then they follow the print from approval to "ready to collect", and mark it collected. A failed print can go back in the queue without a second approval.
+- **Students** sign in with a link emailed to their Monash address (`@student.monash.edu` or `@monash.edu`) and confirm their name the first time. They drop in a sliced `.3mf` and see the print time, filament and a picture of the plate, with warnings from the pre-print check (rules plus ILMU's AI). Then they follow the print from approval to "ready to collect", and mark it collected. A failed print can go back in the queue without a second approval, unless the lab turns on re-approval.
 - **Lab technicians** approve or reject on the website or with one tap in Telegram. They can reorder the queue (Top can be undone), manage printers and spools, and see filament use per student, printer and month, with a CSV export.
 - **The scheduler** gives each job the free printer with the right model, material, colour and enough filament, choosing the one with the fewest print-hours this week. It keeps first-come-first-served order, per-student limits and opening hours.
-- **Four printer modes:** automatic (through the bridge), technician prints, students print in a booked slot, and simulated.
+- **Four printer modes:** automatic (through the bridge), technician prints, students print in a booked slot, and simulated. One switch on the **Printers** page sets every printer; busy printers switch after their current print, and single printers can still differ. Automatic is greyed out until a bridge laptop has connected.
+- **Lab toggles** (**Settings**): the ILMU pre-print check on or off, whether "Print again" needs a new approval, and which Telegram alerts technicians get (new requests always arrive). Every print needs approval; there is no auto-approve.
 - **Filament** is deducted automatically: in full when a print finishes, in proportion to progress when it fails. Technicians get a Telegram alert when a spool runs low.
-- **Notifications:** students get emails (approved, not approved, your turn, printing, ready to collect, failed) with the plate picture inline. Technicians get Telegram messages for new requests, finished and failed prints, and low filament.
+- **Notifications:** students get emails (approved, not approved, your turn, printing, ready to collect, failed) with the plate picture inline. Technicians get Telegram messages for new requests and, unless switched off, prints to start by hand, finished and failed prints, and low filament.
 
 ```
 app/      Web app + API (Cloudflare Workers, D1, R2, React). Everything judges and users touch.
@@ -38,7 +39,7 @@ Email, Telegram and the ILMU check are off locally; each switches on only where 
 Checks to run before pushing:
 
 ```sh
-npm test             # 90 unit and integration tests, about 4 s (see app/test/README.md)
+npm test             # 99 unit and integration tests, about 4 s (see app/test/README.md)
 npm run typecheck    # Worker and React types
 npm run build        # production build
 ```
@@ -131,8 +132,8 @@ BRANCH_DB_NAME=jom-bina-<branch>-db BRANCH_DB_ID=<uuid> npx cf previews deploy -
 
 1. Give the live site the `AGENTMAIL_API_KEY` secret (and the Telegram and ILMU ones), fill in `TECHNICIAN_EMAILS` with the technicians' Monash addresses, and merge `staging` into `main`. That deploy turns demo mode off on live, so sign-in emails must already work.
 2. Sign in as the technician. Add the real printers and spools, and load each spool onto its printer.
-3. Pick each printer's mode under **Printers → Settings**:
-   - **Automatic**: needs the bridge (below) and campus approval to connect the printers.
+3. Pick how prints start with **How prints start, on every printer** at the top of **Printers** (or per printer under **Printer settings**):
+   - **Automatic**: needs the bridge (below) and campus approval to connect the printers. It stays greyed out until a bridge laptop has connected.
    - **Technician prints**: the technician downloads the file and taps Started / Finished.
    - **Students print**: the student gets a slot and starts the print in the lab.
 

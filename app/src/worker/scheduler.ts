@@ -14,7 +14,7 @@ import {
 	type PrinterRow,
 	type SpoolRow,
 } from "./db.ts";
-import { notifyStudent, notifyTechnicians } from "./notify.ts";
+import { notifyApprovalRequest, notifyStudent, notifyTechnicians } from "./notify.ts";
 
 export interface Ctx {
 	env: Env;
@@ -31,6 +31,11 @@ const MYT_OFFSET_MIN = 8 * 60; // Malaysia is UTC+8, no daylight saving
 /** Brings everything up to date. Called by the cron trigger and after every state change. */
 export async function tick(ctx: Ctx): Promise<void> {
 	const settings = await getSettings(ctx.env.DB);
+	// A lab-wide mode change reaches busy printers once their print is over.
+	await ctx.env.DB.prepare(
+		`UPDATE printers SET mode = pending_mode, pending_mode = NULL
+		 WHERE pending_mode IS NOT NULL AND status IN ('idle','offline','awaiting_clear')`,
+	).run();
 	await advanceSimulated(ctx, settings);
 	await expireSlots(ctx);
 	await assignQueued(ctx, settings);
@@ -264,6 +269,7 @@ async function assign(
 		ctx.bg(
 			notifyTechnicians(
 				ctx.env,
+				"manualStart",
 				`Please start this print on ${printer.name}`,
 				job.id,
 				`Download the file from the web app.`,
@@ -400,12 +406,14 @@ export async function finishJob(
 		ctx.bg(
 			notifyTechnicians(
 				ctx.env,
+				"done",
 				`Ready to collect: ${job.title}`,
 				jobId,
 				`${printerName ?? "The printer"} finished — the plate can be cleared once it's collected.`,
 			),
 		);
-	if (outcome === "failed") ctx.bg(notifyTechnicians(ctx.env, "A print failed", jobId, reason));
+	if (outcome === "failed")
+		ctx.bg(notifyTechnicians(ctx.env, "failed", "A print failed", jobId, reason));
 
 	// Low-stock alert, once when crossing the threshold.
 	const spool = await db
@@ -420,6 +428,7 @@ export async function finishJob(
 		ctx.bg(
 			notifyTechnicians(
 				ctx.env,
+				"lowFilament",
 				`Low filament: ${spool.color_name} ${spool.material} has ${Math.round(spool.remaining_g)} g left`,
 			),
 		);
@@ -461,7 +470,10 @@ export async function clearBed(ctx: Ctx, jobId: string, byUserId: string): Promi
 	return true;
 }
 
-/** Failed or cancelled job goes back in the queue (no second approval; the file hasn't changed). */
+/**
+ * Failed or cancelled job goes back in the queue. With the retryNeedsApproval setting it goes back to the
+ * technicians for approval first; otherwise it skips approval, since the file hasn't changed.
+ */
 export async function requeue(
 	ctx: Ctx,
 	jobId: string,
@@ -478,14 +490,21 @@ export async function requeue(
 	// submit can't push a student over the limit.
 	const res = await db
 		.prepare(
-			`UPDATE jobs SET status = 'queued', queue_pos = ?2, printer_id = NULL, spool_id = NULL, progress = 0,
+			`UPDATE jobs SET status = ?6, queue_pos = ?2, printer_id = NULL, spool_id = NULL, progress = 0,
 			   started_at = NULL, finished_at = NULL, grams_used = NULL, failure_reason = NULL,
 			   collected_at = NULL, collected_by = NULL, updated_at = ?3
 			 WHERE id = ?1
 			   AND ((SELECT role FROM users WHERE id = ?5) = 'technician'
 			     OR (SELECT COUNT(*) FROM jobs AS mine WHERE mine.user_id = ?5 AND mine.status IN ('pending_approval','queued')) < ?4)`,
 		)
-		.bind(jobId, pos, t, settings.maxQueuedPerUser, job.user_id)
+		.bind(
+			jobId,
+			pos,
+			t,
+			settings.maxQueuedPerUser,
+			job.user_id,
+			settings.retryNeedsApproval ? "pending_approval" : "queued",
+		)
 		.run();
 	if (!res.meta.changes) {
 		// Owner may be a technician (no limit), or the limit was hit.
@@ -500,12 +519,15 @@ export async function requeue(
 		eventStmt(
 			db,
 			"requeued",
-			`Back in the queue (${settings.requeuePosition === "keep" ? "kept its place" : "at the back"}).`,
+			settings.retryNeedsApproval
+				? "Sent back for approval before printing again."
+				: `Back in the queue (${settings.requeuePosition === "keep" ? "kept its place" : "at the back"}).`,
 			{
 				jobId,
 			},
 		),
 	]);
+	if (settings.retryNeedsApproval) ctx.bg(notifyApprovalRequest(ctx.env, jobId, ctx.appUrl));
 	await tick(ctx);
 	return "ok";
 }

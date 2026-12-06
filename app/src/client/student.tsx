@@ -243,7 +243,7 @@ function OwnerActions({ job: j, onChange }: { job: JobSummary; onChange: () => v
 		);
 	if ((j.status === "failed" || (j.status === "cancelled" && j.attempts > 0)) && !onPlate)
 		buttons.push(
-			<ActionButton key="r" onClick={act("requeue", "Back in the queue.")}>
+			<ActionButton key="r" onClick={act("requeue", "Sent to print again.")}>
 				Print again
 			</ActionButton>,
 		);

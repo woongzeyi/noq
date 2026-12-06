@@ -1,7 +1,8 @@
 // Notifications: Telegram for technicians, email for students.
 // Both include the plate preview (docs/PROJECT.md section 5.9).
 
-import { fmtDuration, getJob, safeJson, technicians, type JobJoinRow } from "./db.ts";
+import type { TechAlert } from "../shared/types.ts";
+import { fmtDuration, getJob, getSettings, safeJson, technicians, type JobJoinRow } from "./db.ts";
 
 export const esc = (s: string) =>
 	s.replace(
@@ -259,14 +260,15 @@ export async function closeApprovalMessages(
 	);
 }
 
-/** Any other technician alert (failure, manual print to start, low filament). */
+/** Any other technician alert (failure, manual print to start, low filament), if that kind is switched on. */
 export async function notifyTechnicians(
 	env: Env,
+	kind: TechAlert,
 	headline: string,
 	jobId?: string,
 	extra?: string,
 ): Promise<void> {
-	if (!telegramConfigured(env)) return;
+	if (!telegramConfigured(env) || !(await getSettings(env.DB)).techAlerts[kind]) return;
 	const job = jobId ? await getJob(env.DB, jobId) : null;
 	const photo = job ? await previewBytes(env, job) : null;
 	const caption =
