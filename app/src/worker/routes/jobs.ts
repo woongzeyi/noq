@@ -15,7 +15,15 @@ import {
 	type JobJoinRow,
 } from "../db.ts";
 import { closeApprovalMessages, notifyApprovalRequest, notifyStudent } from "../notify.ts";
-import { clearBed, finishJob, requestStop, requeue, startPrinting, tick } from "../scheduler.ts";
+import {
+	clearBed,
+	finishJob,
+	requestStop,
+	requeue,
+	startPrinting,
+	tick,
+	waitingReasons,
+} from "../scheduler.ts";
 import { NotSlicedError, parse3mf } from "../threemf.ts";
 import { ctxOf } from "./ctx.ts";
 import type { JobEvent } from "../../shared/types.ts";
@@ -214,7 +222,13 @@ jobs.get("/", async (c) => {
 		).results;
 	}
 	const pos = await queuePositions(c.env.DB);
-	return c.json({ jobs: rows.map((r) => jobFromRow(r, pos.get(r.id) ?? null)) });
+	const why = await waitingReasons(c.env.DB, rows);
+	return c.json({
+		jobs: rows.map((r) => ({
+			...jobFromRow(r, pos.get(r.id) ?? null),
+			waitingFor: why.get(r.id) ?? null,
+		})),
+	});
 });
 
 jobs.get("/:id", async (c) => {
@@ -229,7 +243,11 @@ jobs.get("/:id", async (c) => {
 	)
 		.bind(job.id)
 		.all<JobEvent>();
-	return c.json({ job: jobFromRow(job, pos.get(job.id) ?? null), events });
+	const why = await waitingReasons(c.env.DB, [job]);
+	return c.json({
+		job: { ...jobFromRow(job, pos.get(job.id) ?? null), waitingFor: why.get(job.id) ?? null },
+		events,
+	});
 });
 
 /** Plate preview image. Private to the owner and technicians. */

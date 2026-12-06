@@ -14,6 +14,7 @@ import {
 	type PrinterRow,
 	type SpoolRow,
 } from "./db.ts";
+import { colourClose, colourName } from "./colours.ts";
 import { notifyApprovalRequest, notifyStudent, notifyTechnicians } from "./notify.ts";
 
 export interface Ctx {
@@ -104,12 +105,78 @@ function withinOpeningHours(settings: Settings, durationS: number): boolean {
 	return nowMin >= open && nowMin + durationS / 60 <= close;
 }
 
-function colourClose(a: string, b: string): boolean {
-	const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-	const [x, y] = [rgb(a), rgb(b)];
-	if (x.some(Number.isNaN) || y.some(Number.isNaN)) return a.toUpperCase() === b.toUpperCase();
-	// Slicer presets and real spools rarely share the exact hex; allow near matches.
-	return Math.hypot(x[0]! - y[0]!, x[1]! - y[1]!, x[2]! - y[2]!) < 60;
+/** Whether a spool can print a job: same material, close enough colour (unless matching is by material only), enough left. */
+export function spoolFits(settings: Settings, s: SpoolRow, job: JobRow): boolean {
+	if (s.material.toUpperCase() !== job.material.toUpperCase()) return false;
+	if (settings.colorMatch === "strict" && !colourClose(s.color_hex, job.color_hex)) return false;
+	return s.remaining_g >= job.est_grams;
+}
+
+/** Printers the scheduler may hand a job to right now: idle, plate cleared, bridge seen recently. */
+function isFree(p: PrinterRow, t: number): boolean {
+	return (
+		p.status === "idle" &&
+		!!p.bed_clear &&
+		(p.mode !== "auto" || (p.last_seen_at !== null && t - p.last_seen_at < BRIDGE_STALE_MS))
+	);
+}
+
+/**
+ * Why each queued job hasn't started, in plain words, checked in the same order as assignQueued.
+ * Jobs that could start on the next run (or are only waiting for the jobs ahead) get no reason.
+ */
+export async function waitingReasons(db: D1Database, jobs: JobRow[]): Promise<Map<string, string>> {
+	const out = new Map<string, string>();
+	const queued = jobs.filter((j) => j.status === "queued");
+	if (!queued.length) return out;
+	const settings = await getSettings(db);
+	const { results: printers } = await db
+		.prepare(`SELECT * FROM printers ORDER BY name`)
+		.all<PrinterRow>();
+	const { results: spools } = await db
+		.prepare(`SELECT * FROM spools WHERE archived = 0`)
+		.all<SpoolRow>();
+	const { results: active } = await db
+		.prepare(
+			`SELECT user_id, COUNT(*) AS n FROM jobs WHERE status IN ('assigned','slot_offered','printing') GROUP BY user_id`,
+		)
+		.all<{ user_id: string; n: number }>();
+	const activeByUser = new Map(active.map((a) => [a.user_id, a.n]));
+	const t = now();
+
+	for (const job of queued) {
+		const what =
+			settings.colorMatch === "strict"
+				? `${colourName(job.color_hex)} ${job.material}`
+				: job.material;
+		const models = printers.filter((p) => !job.printer_model || p.model === job.printer_model);
+		const model = job.printer_model;
+		const ready = models.filter((p) => {
+			const s = spools.find((x) => x.printer_id === p.id);
+			return s && spoolFits(settings, s, job);
+		});
+		let reason: string | null = null;
+		if ((activeByUser.get(job.user_id) ?? 0) >= settings.maxPrintingPerUser)
+			reason = `Waiting for another print by the same student to finish (${settings.maxPrintingPerUser} at a time).`;
+		else if (!withinOpeningHours(settings, job.est_seconds))
+			reason = `Waiting for opening hours (${settings.openingHours.open}–${settings.openingHours.close}): it has to finish before closing.`;
+		else if (!models.length)
+			reason = model
+				? `The lab has no ${model} printer, which this file was sliced for.`
+				: "The lab has no printers yet.";
+		else if (!spools.some((s) => spoolFits(settings, s, job)))
+			reason = `No ${what} spool with ${Math.ceil(job.est_grams)} g left in stock.`;
+		else if (!ready.length)
+			reason = `Needs a ${what} spool loaded on ${models.length > 1 ? (model ? `an ${model} printer` : "a printer") : models[0]!.name}.`;
+		else if (!ready.some((p) => isFree(p, t))) {
+			const names = ready.map((p) => p.name).join(" or ");
+			reason = ready.every((p) => p.status === "offline")
+				? `${names} ${ready.length > 1 ? "are" : "is"} offline.`
+				: `Waiting for ${names} to be free.`;
+		}
+		if (reason) out.set(job.id, reason);
+	}
+	return out;
 }
 
 /** Print-seconds per printer over the last 7 days, including prints running now. */
@@ -141,9 +208,7 @@ async function assignQueued(ctx: Ctx, settings: Settings): Promise<void> {
 		.prepare(`SELECT * FROM printers WHERE status = 'idle' AND bed_clear = 1`)
 		.all<PrinterRow>();
 	const t = now();
-	let free = printers.filter(
-		(p) => p.mode !== "auto" || (p.last_seen_at !== null && t - p.last_seen_at < BRIDGE_STALE_MS),
-	);
+	let free = printers.filter((p) => isFree(p, t));
 	if (!free.length) return;
 
 	const { results: spools } = await db
@@ -169,10 +234,7 @@ async function assignQueued(ctx: Ctx, settings: Settings): Promise<void> {
 			const s = spoolOf.get(p.id);
 			if (!s) return false;
 			if (job.printer_model && p.model !== job.printer_model) return false;
-			if (s.material.toUpperCase() !== job.material.toUpperCase()) return false;
-			if (settings.colorMatch === "strict" && !colourClose(s.color_hex, job.color_hex))
-				return false;
-			return s.remaining_g >= job.est_grams;
+			return spoolFits(settings, s, job);
 		});
 		if (!eligible.length) continue;
 

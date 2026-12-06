@@ -440,6 +440,10 @@ a:focus-visible,
 	background: var(--good-soft);
 	color: var(--good);
 }
+.waiting-for {
+	color: var(--warn);
+	margin-top: 2px;
+}
 .tone-warn {
 	background: var(--warn-soft);
 	color: var(--warn);

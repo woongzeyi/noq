@@ -59,9 +59,25 @@ describe("rule checks (no ILMU key)", () => {
 			(await prePrintCheck(noKey, parse3mf(make3mf({ material: "TPU" })), "tpu.3mf")).warnings,
 		).toContain("No TPU spool in stock.");
 		expect(
-			(await prePrintCheck(noKey, parse3mf(make3mf({ material: "PETG", grams: 1200 })), "x.3mf"))
-				.warnings,
-		).toContain("No PETG spool has 1200 g left.");
+			(
+				await prePrintCheck(
+					noKey,
+					parse3mf(make3mf({ material: "PETG", color: "#8E9089", grams: 1200 })),
+					"x.3mf",
+				)
+			).warnings,
+		).toContain("No grey PETG spool has 1200 g left.");
+	});
+
+	it("warns when no spool of that colour is in stock, unless the lab matches by material only", async () => {
+		const green = parse3mf(make3mf({ material: "PLA", color: "#00AE42" }));
+		expect((await prePrintCheck(noKey, green, "green.3mf")).warnings).toContainEqual(
+			expect.stringMatching(/^No green PLA spool in stock \(there's white, black, red\)/),
+		);
+		const tech = await login("technician");
+		await tech.put("/settings", { colorMatch: "material_only" });
+		expect((await prePrintCheck(noKey, green, "green.3mf")).warnings).toEqual([]);
+		await tech.put("/settings", { colorMatch: "strict" });
 	});
 });
 

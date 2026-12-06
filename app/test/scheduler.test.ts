@@ -41,6 +41,39 @@ describe("matching a job to a printer", () => {
 		expect(petg.status).toBe("queued");
 	});
 
+	it("says why a queued job is on hold, in the order the scheduler checks", async () => {
+		const red = await submitJob(alice, A1_WHITE({ color: "#C12E1F" }), { approveWith: tech });
+		expect(red.waitingFor).toBe("Needs a red PLA spool loaded on an A1 printer.");
+		const green = await submitJob(alice, A1_WHITE({ color: "#00AE42", grams: 12 }), {
+			approveWith: tech,
+		});
+		expect(green.waitingFor).toBe("No green PLA spool with 12 g left in stock.");
+		const gone = await submitJob(alice, A1_WHITE({ model: "C11" }), { approveWith: tech });
+		expect(gone.waitingFor).toMatch(
+			/^The lab has no .* printer, which this file was sliced for\.$/,
+		);
+
+		// Both A1s busy: a white job just waits for one of them.
+		await submitJob(bob, A1_WHITE(), { approveWith: tech });
+		await submitJob(bob, A1_WHITE(), { approveWith: tech });
+		const white = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		expect(white.status).toBe("queued");
+		expect(white.waitingFor).toBe("Waiting for A1 #1 or A1 #2 to be free.");
+		// The same reason appears in the technician's queue list.
+		const list = (await tech.get("/jobs?scope=all&status=queued")).data.jobs;
+		expect(list.find((j: { id: string }) => j.id === red.id).waitingFor).toBe(red.waitingFor);
+	});
+
+	it("says when a student has reached their limit of prints on printers", async () => {
+		await tech.put("/settings", { maxPrintingPerUser: 1 });
+		await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		const second = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		expect(second.status).toBe("queued");
+		expect(second.waitingFor).toBe(
+			"Waiting for another print by the same student to finish (1 at a time).",
+		);
+	});
+
 	it("ignores colour when the technician chooses material-only matching", async () => {
 		await tech.put("/settings", { colorMatch: "material_only" });
 		expect(
