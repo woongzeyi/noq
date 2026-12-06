@@ -917,6 +917,24 @@ tr:last-child td {
 	flex-direction: column;
 	gap: 14px;
 }
+.role-choice {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+.role-card {
+	align-items: flex-start;
+	text-align: left;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 14px;
+	height: auto;
+}
+.role-title {
+	font-weight: 600;
+	font-size: 15px;
+}
 /* ---------------------------------------------------------------- demo launcher */
 .demo-launcher {
 	position: fixed;
