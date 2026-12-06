@@ -30,7 +30,10 @@ beforeEach(async () => {
 
 describe("upload", () => {
 	it("parses the file, stores the preview and runs the pre-print check; drafts stay private", async () => {
-		const up = await alice.upload(A1_WHITE({ seconds: 4500, grams: 18.4, object: "Phone stand" }), "phone.gcode.3mf");
+		const up = await alice.upload(
+			A1_WHITE({ seconds: 4500, grams: 18.4, object: "Phone stand" }),
+			"phone.gcode.3mf",
+		);
 		expect(up.status).toBe(200);
 		expect(up.data.job).toMatchObject({
 			status: "draft",
@@ -83,7 +86,11 @@ describe("approval", () => {
 	it("can be rejected with a reason, which the student sees with the technician's name", async () => {
 		const job = await submitJob(alice, A1_WHITE());
 		expect((await tech.post(`/jobs/${job.id}/reject`, { reason: "Too big" })).status).toBe(200);
-		expect(await getJob(alice, job.id)).toMatchObject({ status: "rejected", rejectReason: "Too big", rejectedBy: "Demo Technician" });
+		expect(await getJob(alice, job.id)).toMatchObject({
+			status: "rejected",
+			rejectReason: "Too big",
+			rejectedBy: "Demo Technician",
+		});
 	});
 
 	it("keeps other students out of a job, its preview and its file", async () => {
@@ -111,19 +118,34 @@ describe("printing, collection and filament", () => {
 		expect((await bob.post(`/jobs/${job.id}/collect`)).status).toBe(403);
 		expect((await alice.post(`/jobs/${job.id}/collect`)).status).toBe(200);
 		expect((await getJob(alice, job.id)).status).toBe("collected");
-		expect(await printerByName(tech, job.printerName!)).toMatchObject({ status: "idle", bedClear: true });
+		expect(await printerByName(tech, job.printerName!)).toMatchObject({
+			status: "idle",
+			bedClear: true,
+		});
 		expect((await alice.post(`/jobs/${job.id}/collect`)).status).toBe(409);
 	});
 
 	it("records each print in the usage history and the CSV export", async () => {
-		const job = await submitJob(alice, A1_WHITE({ grams: 12 }), { approveWith: tech, title: "Bracket" });
+		const job = await submitJob(alice, A1_WHITE({ grams: 12 }), {
+			approveWith: tech,
+			title: "Bracket",
+		});
 		await fastForward(job.id);
 		await getJob(alice, job.id);
 		const stats = (await tech.get("/stats")).data.stats;
-		expect(stats.recent[0]).toMatchObject({ title: "Bracket", ownerName: "Demo Student", grams: 12, outcome: "done" });
-		expect(stats.perUser30d.find((u: { name: string }) => u.name === "Demo Student").grams).toBeGreaterThanOrEqual(12);
+		expect(stats.recent[0]).toMatchObject({
+			title: "Bracket",
+			ownerName: "Demo Student",
+			grams: 12,
+			outcome: "done",
+		});
+		expect(
+			stats.perUser30d.find((u: { name: string }) => u.name === "Demo Student").grams,
+		).toBeGreaterThanOrEqual(12);
 		const csv = await (await tech.raw("/api/usage.csv")).text();
-		expect(csv.split("\n")[0]).toBe("date,student,email,print,printer,material,colour,grams,print_minutes,outcome");
+		expect(csv.split("\n")[0]).toBe(
+			"date,student,email,print,printer,material,colour,grams,print_minutes,outcome",
+		);
 		expect(csv).toContain('"Bracket"');
 		expect((await alice.raw("/api/usage.csv")).status).toBe(403);
 	});
@@ -138,16 +160,18 @@ describe("printing, collection and filament", () => {
 	});
 
 	it("warns technicians on Telegram when a spool drops below its warning level", async () => {
-		await env.DB.prepare(`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`).run();
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
 		await onlyPrinters(tech, ["A1 mini #1"]); // black PLA, 230 g left, warning at 100 g
 		const job = await submitJob(alice, MINI_BLACK({ grams: 150 }), { approveWith: tech });
 		const { outbound } = await import("./setup.ts");
 		outbound.length = 0;
 		await fastForward(job.id);
 		await getJob(alice, job.id);
-		await expect.poll(() => outbound.map((o) => (o.body as { text?: string } | null)?.text ?? "")).toContainEqual(
-			expect.stringContaining("Low filament: Black PLA has 80 g left"),
-		);
+		await expect
+			.poll(() => outbound.map((o) => (o.body as { text?: string } | null)?.text ?? ""))
+			.toContainEqual(expect.stringContaining("Low filament: Black PLA has 80 g left"));
 		await env.DB.prepare(`UPDATE users SET telegram_chat_id = NULL`).run();
 	});
 });
@@ -167,7 +191,9 @@ describe("limits and queue order", () => {
 		const draft = await alice.upload(A1_WHITE());
 		expect(draft.status).toBe(200);
 		expect((await alice.upload(A1_WHITE())).status).toBe(429);
-		await env.DB.prepare(`UPDATE jobs SET created_at = created_at - 3600001 WHERE id = ?`).bind(draft.data.job.id).run();
+		await env.DB.prepare(`UPDATE jobs SET created_at = created_at - 3600001 WHERE id = ?`)
+			.bind(draft.data.job.id)
+			.run();
 		expect((await alice.upload(A1_WHITE())).status).toBe(200);
 	});
 
@@ -216,10 +242,14 @@ describe("limits and queue order", () => {
 		await tech.post(`/jobs/${first.id}/priority`, { action: "top" });
 		expect(await order()).toEqual([first.id, second.id]);
 		expect((await getJob(tech, first.id)).wasBoosted).toBe(true);
-		expect((await tech.post(`/jobs/${first.id}/priority`, { action: "undo_top" })).status).toBe(200);
+		expect((await tech.post(`/jobs/${first.id}/priority`, { action: "undo_top" })).status).toBe(
+			200,
+		);
 		expect(await order()).toEqual([second.id, first.id]);
 		expect((await getJob(tech, first.id)).wasBoosted).toBe(false);
-		expect((await tech.post(`/jobs/${first.id}/priority`, { action: "undo_top" })).status).toBe(409);
+		expect((await tech.post(`/jobs/${first.id}/priority`, { action: "undo_top" })).status).toBe(
+			409,
+		);
 
 		// The job at the front gets the first free printer.
 		await onlyPrinters(tech, ["A1 #1"]);

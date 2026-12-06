@@ -3,18 +3,35 @@
 
 import { env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
-import { emailConfigured, notifyApprovalRequest, notifyStudent, sendEmail } from "../src/worker/notify.ts";
+import {
+	emailConfigured,
+	notifyApprovalRequest,
+	notifyStudent,
+	sendEmail,
+} from "../src/worker/notify.ts";
 import { PNG, A1_WHITE, client, login, loginByEmail, resetDemo, submitJob } from "./helpers.ts";
 import { outbound, responders } from "./setup.ts";
 
-const msg = { to: "alice@student.monash.edu", subject: "Hello", heading: "Hi Alice", lines: ["Line one", "<b>escaped</b>"] };
+const msg = {
+	to: "alice@student.monash.edu",
+	subject: "Hello",
+	heading: "Hi Alice",
+	lines: ["Line one", "<b>escaped</b>"],
+};
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 /** The test Worker's env with some settings changed. */
-const withEnv = (changes: Record<string, string | undefined>) => ({ ...env, ...changes }) as unknown as Env;
+const withEnv = (changes: Record<string, string | undefined>) =>
+	({ ...env, ...changes }) as unknown as Env;
 
 describe("sendEmail", () => {
 	it("sends through AgentMail from the EMAIL_FROM inbox, with the preview embedded inline", async () => {
-		expect(await sendEmail(env, { ...msg, button: { label: "Open", url: "https://app.test/x" }, preview: PNG })).toBe(true);
+		expect(
+			await sendEmail(env, {
+				...msg,
+				button: { label: "Open", url: "https://app.test/x" },
+				preview: PNG,
+			}),
+		).toBe(true);
 		expect(outbound).toHaveLength(1);
 		const { url, body } = outbound[0]! as { url: string; body: any };
 		expect(url).toBe("https://api.agentmail.to/v0/inboxes/gweetah%40agentmail.to/messages/send");
@@ -23,7 +40,13 @@ describe("sendEmail", () => {
 		expect(body.html).toContain("&lt;b&gt;escaped&lt;/b&gt;");
 		expect(body.text).toContain("Open: https://app.test/x");
 		expect(body.attachments).toEqual([
-			{ content: b64(PNG), filename: "plate-preview.png", content_type: "image/png", content_id: "plate-preview", content_disposition: "inline" },
+			{
+				content: b64(PNG),
+				filename: "plate-preview.png",
+				content_type: "image/png",
+				content_id: "plate-preview",
+				content_disposition: "inline",
+			},
 		]);
 	});
 
@@ -35,11 +58,19 @@ describe("sendEmail", () => {
 	});
 
 	it("uses Resend instead when a Resend key is set", async () => {
-		expect(await sendEmail(withEnv({ RESEND_API_KEY: "re_test", EMAIL_FROM: "noreply@example.org" }), { ...msg, preview: PNG })).toBe(true);
+		expect(
+			await sendEmail(withEnv({ RESEND_API_KEY: "re_test", EMAIL_FROM: "noreply@example.org" }), {
+				...msg,
+				preview: PNG,
+			}),
+		).toBe(true);
 		const { url, body } = outbound[0]! as { url: string; body: any };
 		expect(url).toBe("https://api.resend.com/emails");
 		expect(body.from).toBe("Makerspace Printing <noreply@example.org>");
-		expect(body.attachments[0]).toMatchObject({ content_id: "plate-preview", filename: "plate-preview.png" });
+		expect(body.attachments[0]).toMatchObject({
+			content_id: "plate-preview",
+			filename: "plate-preview.png",
+		});
 	});
 
 	it("never emails demo accounts", async () => {
@@ -75,7 +106,15 @@ describe("student and technician notifications", () => {
 		const alice = await loginByEmail("alice@student.monash.edu", outbound);
 		const job = await submitJob(alice, A1_WHITE());
 		outbound.length = 0;
-		for (const kind of ["approved", "rejected", "printing", "slot_offered", "done", "failed", "slot_expired"] as const) {
+		for (const kind of [
+			"approved",
+			"rejected",
+			"printing",
+			"slot_offered",
+			"done",
+			"failed",
+			"slot_expired",
+		] as const) {
 			await notifyStudent(env, job.id, kind, "https://app.test");
 		}
 		const mails = outbound.map((o) => o.body as any);
@@ -96,7 +135,9 @@ describe("student and technician notifications", () => {
 	});
 
 	it("sends technicians a Telegram photo with Approve and Reject buttons, and remembers the message", async () => {
-		await env.DB.prepare(`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`).run();
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
 		const student = await login("student");
 		const job = await submitJob(student, A1_WHITE({ seconds: 7 * 3600 }), { title: "Big & bold" });
 		outbound.length = 0;
@@ -114,7 +155,9 @@ describe("student and technician notifications", () => {
 			{ text: "✅ Approve", callback_data: `approve:${job.id}` },
 			{ text: "❌ Reject", callback_data: `reject:${job.id}` },
 		]);
-		const row = await env.DB.prepare(`SELECT telegram_messages FROM jobs WHERE id = ?`).bind(job.id).first<{ telegram_messages: string }>();
+		const row = await env.DB.prepare(`SELECT telegram_messages FROM jobs WHERE id = ?`)
+			.bind(job.id)
+			.first<{ telegram_messages: string }>();
 		expect(JSON.parse(row!.telegram_messages)).toEqual([{ chatId: "777", messageId: 4242 }]);
 	});
 
@@ -123,12 +166,16 @@ describe("student and technician notifications", () => {
 		const job = await submitJob(await login("student"), A1_WHITE());
 		outbound.length = 0;
 		await notifyApprovalRequest(env, job.id, "https://app.test");
-		expect(outbound.filter((o) => o.url.includes("api.telegram.org/bot") && o.url.includes("send"))).toHaveLength(0);
+		expect(
+			outbound.filter((o) => o.url.includes("api.telegram.org/bot") && o.url.includes("send")),
+		).toHaveLength(0);
 	});
 
 	it("shows the sign-in link on screen only when the email couldn't be sent, in demo mode", async () => {
 		const anon = client();
-		expect((await anon.post("/auth/request", { email: "bob@student.monash.edu" })).data).toEqual({ ok: true });
+		expect((await anon.post("/auth/request", { email: "bob@student.monash.edu" })).data).toEqual({
+			ok: true,
+		});
 		responders.set("api.agentmail.to", () => new Response("{}", { status: 500 }));
 		const failed = await anon.post("/auth/request", { email: "bob@student.monash.edu" });
 		expect(failed.data.devLink).toMatch(/\/api\/auth\/verify\?token=/);

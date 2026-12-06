@@ -7,7 +7,16 @@ import { PNG, make3mf } from "./helpers.ts";
 
 describe("parse3mf", () => {
 	it("reads time, grams, material, colour, printer model and the plate preview", () => {
-		const p = parse3mf(make3mf({ seconds: 4321, grams: 18.456, material: "petg", color: "#c12e1fff", model: "N2S", object: "Phone stand" }));
+		const p = parse3mf(
+			make3mf({
+				seconds: 4321,
+				grams: 18.456,
+				material: "petg",
+				color: "#c12e1fff",
+				model: "N2S",
+				object: "Phone stand",
+			}),
+		);
 		expect(p).toMatchObject({
 			plateIndex: 1,
 			estSeconds: 4321,

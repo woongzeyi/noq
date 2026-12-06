@@ -48,7 +48,9 @@ export function client(): Client {
 async function send(c: Client, method: string, path: string, body?: unknown) {
 	const res = await c.raw("/api" + path, {
 		method,
-		...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
+		...(body === undefined
+			? {}
+			: { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
 	});
 	const text = await res.text();
 	let data: any = text;
@@ -68,11 +70,16 @@ export async function login(as: "student" | "student2" | "technician"): Promise<
 }
 
 /** Signs in through the emailed magic link (the link is taken from the intercepted email). */
-export async function loginByEmail(email: string, outbound: { url: string; body: any }[]): Promise<Client> {
+export async function loginByEmail(
+	email: string,
+	outbound: { url: string; body: any }[],
+): Promise<Client> {
 	const c = client();
 	const before = outbound.length;
 	expect((await c.post("/auth/request", { email })).status).toBe(200);
-	const mail = outbound.slice(before).find((o) => o.url.includes("agentmail") && o.body?.to?.[0] === email);
+	const mail = outbound
+		.slice(before)
+		.find((o) => o.url.includes("agentmail") && o.body?.to?.[0] === email);
 	expect(mail, "sign-in email was sent").toBeTruthy();
 	const link = /https?:\/\/\S+\/api\/auth\/verify\?token=[\w%-]+/.exec(mail!.body.text)![0];
 	const res = await c.raw(new URL(link).pathname + new URL(link).search);
@@ -85,7 +92,8 @@ export async function loginByEmail(email: string, outbound: { url: string; body:
 /** A fresh demo: the seeded printers and spools, default settings, no jobs. Simulated printers run fast. */
 export async function resetDemo(tech: Client, settings: Partial<Settings> = {}) {
 	expect((await tech.post("/demo/reset")).status).toBe(200);
-	if (Object.keys(settings).length) expect((await tech.put("/settings", settings)).status).toBe(200);
+	if (Object.keys(settings).length)
+		expect((await tech.put("/settings", settings)).status).toBe(200);
 }
 
 // ---------------------------------------------------------------- test .3mf files
@@ -150,9 +158,11 @@ export function make3mf(spec: FileSpec = {}): Uint8Array {
 }
 
 /** A1, white PLA: fits the two seeded A1 printers. */
-export const A1_WHITE = (spec: FileSpec = {}) => make3mf({ model: "N2S", material: "PLA", color: "#FFFFFF", ...spec });
+export const A1_WHITE = (spec: FileSpec = {}) =>
+	make3mf({ model: "N2S", material: "PLA", color: "#FFFFFF", ...spec });
 /** A1 mini, black PLA: fits only the seeded A1 mini. */
-export const MINI_BLACK = (spec: FileSpec = {}) => make3mf({ model: "N1", material: "PLA", color: "#000000", ...spec });
+export const MINI_BLACK = (spec: FileSpec = {}) =>
+	make3mf({ model: "N1", material: "PLA", color: "#000000", ...spec });
 
 // ---------------------------------------------------------------- jobs
 
@@ -164,9 +174,12 @@ export async function submitJob(
 ): Promise<JobSummary> {
 	const up = await student.upload(file);
 	expect(up.status, JSON.stringify(up.data)).toBe(200);
-	const sub = await student.post(`/jobs/${up.data.job.id}/submit`, { title: opts.title ?? "Test print" });
+	const sub = await student.post(`/jobs/${up.data.job.id}/submit`, {
+		title: opts.title ?? "Test print",
+	});
 	expect(sub.status, JSON.stringify(sub.data)).toBe(200);
-	if (opts.approveWith) expect((await opts.approveWith.post(`/jobs/${up.data.job.id}/approve`)).status).toBe(200);
+	if (opts.approveWith)
+		expect((await opts.approveWith.post(`/jobs/${up.data.job.id}/approve`)).status).toBe(200);
 	return getJob(opts.approveWith ?? student, up.data.job.id);
 }
 
@@ -191,21 +204,34 @@ export async function spools(c: Client): Promise<Spool[]> {
 }
 
 /** Puts every printer in one mode (or out of rotation). */
-export async function setAllPrinters(tech: Client, patch: { mode?: PrinterMode; offline?: boolean }) {
-	for (const p of await printers(tech)) expect((await tech.patch(`/printers/${p.id}`, patch)).status).toBe(200);
+export async function setAllPrinters(
+	tech: Client,
+	patch: { mode?: PrinterMode; offline?: boolean },
+) {
+	for (const p of await printers(tech))
+		expect((await tech.patch(`/printers/${p.id}`, patch)).status).toBe(200);
 }
 
 /** Takes every printer except the named ones out of rotation. */
 export async function onlyPrinters(tech: Client, names: string[], mode?: PrinterMode) {
 	for (const p of await printers(tech)) {
 		const keep = names.includes(p.name);
-		expect((await tech.patch(`/printers/${p.id}`, keep ? { offline: false, ...(mode ? { mode } : {}) } : { offline: true })).status).toBe(200);
+		expect(
+			(
+				await tech.patch(
+					`/printers/${p.id}`,
+					keep ? { offline: false, ...(mode ? { mode } : {}) } : { offline: true },
+				)
+			).status,
+		).toBe(200);
 	}
 }
 
 /** Makes a simulated print's start time far enough in the past that the next tick finishes it. */
 export async function fastForward(jobId: string, fraction = 1) {
-	const job = await env.DB.prepare(`SELECT est_seconds FROM jobs WHERE id = ?`).bind(jobId).first<{ est_seconds: number }>();
+	const job = await env.DB.prepare(`SELECT est_seconds FROM jobs WHERE id = ?`)
+		.bind(jobId)
+		.first<{ est_seconds: number }>();
 	await env.DB.prepare(`UPDATE jobs SET started_at = ? WHERE id = ?`)
 		.bind(Date.now() - (job!.est_seconds * 1000 * fraction) / 60 - 1000, jobId)
 		.run();

@@ -16,7 +16,11 @@ beforeAll(async () => {
 describe("rule checks (no ILMU key)", () => {
 	it("passes an ordinary print with a summary and no warnings", async () => {
 		const r = await prePrintCheck(noKey, parse3mf(make3mf({ seconds: 3600, grams: 20 })), "ok.3mf");
-		expect(r).toEqual({ source: "rules", summary: expect.stringContaining("Looks fine"), warnings: [] });
+		expect(r).toEqual({
+			source: "rules",
+			summary: expect.stringContaining("Looks fine"),
+			warnings: [],
+		});
 		expect(outbound).toHaveLength(0);
 	});
 
@@ -35,24 +39,29 @@ describe("rule checks (no ILMU key)", () => {
 		);
 		const r = await prePrintCheck(noKey, p, "big.3mf");
 		expect(r.source).toBe("rules");
-		expect(r.warnings.join(" | ")).toMatch(/Long print.*\|.*a lot of filament.*\|.*outside the build plate.*\|.*more than one filament.*\|.*G-code wasn't found/);
+		expect(r.warnings.join(" | ")).toMatch(
+			/Long print.*\|.*a lot of filament.*\|.*outside the build plate.*\|.*more than one filament.*\|.*G-code wasn't found/,
+		);
 		expect(r.summary).toMatch(/5 things to check/);
 	});
 
 	it("warns when the file is sliced for a printer the lab doesn't have, or for no printer", async () => {
-		expect((await prePrintCheck(noKey, parse3mf(make3mf({ model: "C12" })), "p1s.3mf")).warnings).toContainEqual(
-			expect.stringMatching(/Sliced for P1S, but the lab has/),
-		);
-		expect((await prePrintCheck(noKey, parse3mf(make3mf({ model: "" })), "x.3mf")).warnings).toContainEqual(
-			expect.stringMatching(/doesn't say which printer/),
-		);
+		expect(
+			(await prePrintCheck(noKey, parse3mf(make3mf({ model: "C12" })), "p1s.3mf")).warnings,
+		).toContainEqual(expect.stringMatching(/Sliced for P1S, but the lab has/));
+		expect(
+			(await prePrintCheck(noKey, parse3mf(make3mf({ model: "" })), "x.3mf")).warnings,
+		).toContainEqual(expect.stringMatching(/doesn't say which printer/));
 	});
 
 	it("warns when no spool of that material is in stock, or none has enough left", async () => {
-		expect((await prePrintCheck(noKey, parse3mf(make3mf({ material: "TPU" })), "tpu.3mf")).warnings).toContain("No TPU spool in stock.");
-		expect((await prePrintCheck(noKey, parse3mf(make3mf({ material: "PETG", grams: 1200 })), "x.3mf")).warnings).toContain(
-			"No PETG spool has 1200 g left.",
-		);
+		expect(
+			(await prePrintCheck(noKey, parse3mf(make3mf({ material: "TPU" })), "tpu.3mf")).warnings,
+		).toContain("No TPU spool in stock.");
+		expect(
+			(await prePrintCheck(noKey, parse3mf(make3mf({ material: "PETG", grams: 1200 })), "x.3mf"))
+				.warnings,
+		).toContain("No PETG spool has 1200 g left.");
 	});
 });
 
@@ -69,13 +78,23 @@ describe("ILMU check", () => {
 		const body = req.body as { model: string; messages: { role: string; content: string }[] };
 		expect(body.model).toBe("ilmu-glm-5.3-flash");
 		const facts = JSON.parse(body.messages[1]!.content);
-		expect(facts).toMatchObject({ filename: "long.3mf", slicedFor: "A1", ruleWarnings: [expect.stringMatching(/^Long print/)] });
+		expect(facts).toMatchObject({
+			filename: "long.3mf",
+			slicedFor: "A1",
+			ruleWarnings: [expect.stringMatching(/^Long print/)],
+		});
 	});
 
 	it("keeps at most three model warnings and accepts JSON wrapped in other text", async () => {
 		responders.set("api.ilmu.ai", () =>
 			Response.json({
-				choices: [{ message: { content: 'Sure! ```json\n{"summary":"ok","warnings":["a","b","c","d"]}\n```' } }],
+				choices: [
+					{
+						message: {
+							content: 'Sure! ```json\n{"summary":"ok","warnings":["a","b","c","d"]}\n```',
+						},
+					},
+				],
 			}),
 		);
 		const r = await prePrintCheck(env, parse3mf(make3mf()), "x.3mf");
@@ -90,7 +109,9 @@ describe("ILMU check", () => {
 	});
 
 	it("falls back to the rule checks when ILMU's answer isn't JSON", async () => {
-		responders.set("api.ilmu.ai", () => Response.json({ choices: [{ message: { content: "I can't help with that." } }] }));
+		responders.set("api.ilmu.ai", () =>
+			Response.json({ choices: [{ message: { content: "I can't help with that." } }] }),
+		);
 		expect((await prePrintCheck(env, parse3mf(make3mf()), "x.3mf")).source).toBe("rules");
 	});
 

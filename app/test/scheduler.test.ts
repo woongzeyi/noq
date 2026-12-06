@@ -43,7 +43,9 @@ describe("matching a job to a printer", () => {
 
 	it("ignores colour when the technician chooses material-only matching", async () => {
 		await tech.put("/settings", { colorMatch: "material_only" });
-		expect((await submitJob(alice, A1_WHITE({ color: "#C12E1F" }), { approveWith: tech })).status).toBe("printing");
+		expect(
+			(await submitJob(alice, A1_WHITE({ color: "#C12E1F" }), { approveWith: tech })).status,
+		).toBe("printing");
 	});
 
 	it("holds a job back when the loaded spool hasn't enough filament", async () => {
@@ -55,7 +57,9 @@ describe("matching a job to a printer", () => {
 	});
 
 	it("starts a held job once the right spool is loaded", async () => {
-		const job = await submitJob(alice, A1_WHITE({ material: "PETG", color: "#8E9089" }), { approveWith: tech });
+		const job = await submitJob(alice, A1_WHITE({ material: "PETG", color: "#8E9089" }), {
+			approveWith: tech,
+		});
 		expect(job.status).toBe("queued");
 		const grey = (await spools(tech)).find((s) => s.material === "PETG")!;
 		const a1 = await printerByName(tech, "A1 #1");
@@ -78,12 +82,16 @@ describe("matching a job to a printer", () => {
 		const hour = myt.getUTCHours();
 		// Open now, closing in about an hour (skips the test in the last hour before midnight, Malaysia time).
 		if (hour >= 22) return;
-		await tech.put("/settings", { openingHours: { enabled: true, open: hh(hour), close: hh(hour + 2) } });
+		await tech.put("/settings", {
+			openingHours: { enabled: true, open: hh(hour), close: hh(hour + 2) },
+		});
 		const long = await submitJob(alice, A1_WHITE({ seconds: 3 * 3600 }), { approveWith: tech });
 		expect(long.status).toBe("queued");
 		const short = await submitJob(bob, A1_WHITE({ seconds: 600 }), { approveWith: tech });
 		expect(short.status).toBe("printing");
-		await tech.put("/settings", { openingHours: { enabled: false, open: "08:00", close: "18:00" } });
+		await tech.put("/settings", {
+			openingHours: { enabled: false, open: "08:00", close: "18:00" },
+		});
 		expect((await getJob(alice, long.id)).status).toBe("printing");
 	});
 
@@ -100,7 +108,11 @@ describe("technician-prints mode", () => {
 
 	it("waits for the technician to start it, then to finish it", async () => {
 		const job = await submitJob(alice, A1_WHITE({ grams: 20 }), { approveWith: tech });
-		expect(job).toMatchObject({ status: "assigned", printerName: "A1 #1", printerMode: "tech_manual" });
+		expect(job).toMatchObject({
+			status: "assigned",
+			printerName: "A1 #1",
+			printerMode: "tech_manual",
+		});
 		expect((await alice.post(`/jobs/${job.id}/started`)).status).toBe(403);
 		expect((await tech.post(`/jobs/${job.id}/started`)).status).toBe(200);
 		expect((await getJob(alice, job.id)).status).toBe("printing");
@@ -112,8 +124,14 @@ describe("technician-prints mode", () => {
 	it("charges the share of filament the technician says printed when it fails", async () => {
 		const job = await submitJob(alice, A1_WHITE({ grams: 20 }), { approveWith: tech });
 		await tech.post(`/jobs/${job.id}/started`);
-		expect((await tech.post(`/jobs/${job.id}/failed`, { progress: 0.25, reason: "Warped" })).status).toBe(200);
-		expect(await getJob(alice, job.id)).toMatchObject({ status: "failed", gramsUsed: 5, failureReason: "Warped" });
+		expect(
+			(await tech.post(`/jobs/${job.id}/failed`, { progress: 0.25, reason: "Warped" })).status,
+		).toBe(200);
+		expect(await getJob(alice, job.id)).toMatchObject({
+			status: "failed",
+			gramsUsed: 5,
+			failureReason: "Warped",
+		});
 	});
 
 	it("can't switch mode while a job is on the printer", async () => {
@@ -207,7 +225,9 @@ describe("automatic mode (bridge)", () => {
 		const { data } = await bridge("/poll", { printers: [printerId] });
 		const start = data.commands.find((c: { type: string }) => c.type === "start");
 		expect(start).toMatchObject({ jobId: job.id, printerId, plateIndex: 1 });
-		const file = await SELF.fetch(`https://app.test/api/bridge/jobs/${job.id}/file`, { headers: { authorization: `Bearer ${token}` } });
+		const file = await SELF.fetch(`https://app.test/api/bridge/jobs/${job.id}/file`, {
+			headers: { authorization: `Bearer ${token}` },
+		});
 		expect(file.status).toBe(200);
 		expect((await bridge(`/commands/${start.id}/result`, { ok: true })).status).toBe(200);
 
@@ -221,8 +241,18 @@ describe("automatic mode (bridge)", () => {
 		await bridge("/poll", { printers: [printerId] });
 		const job = await submitJob(alice, A1_WHITE({ grams: 20 }), { approveWith: tech });
 		await bridge("/status", { printerId, jobId: job.id, state: "RUNNING", progress: 30 });
-		await bridge("/status", { printerId, jobId: job.id, state: "FAILED", progress: 30, error: "Nozzle clog" });
-		expect(await getJob(alice, job.id)).toMatchObject({ status: "failed", gramsUsed: 6, failureReason: "Nozzle clog" });
+		await bridge("/status", {
+			printerId,
+			jobId: job.id,
+			state: "FAILED",
+			progress: 30,
+			error: "Nozzle clog",
+		});
+		expect(await getJob(alice, job.id)).toMatchObject({
+			status: "failed",
+			gramsUsed: 6,
+			failureReason: "Nozzle clog",
+		});
 	});
 
 	it("puts the job back and takes the printer offline when the bridge can't start it", async () => {
@@ -249,13 +279,18 @@ describe("automatic mode (bridge)", () => {
 describe("simulated mode and the clock", () => {
 	it("advances simulated prints when the scheduled tick runs", async () => {
 		const job = await submitJob(alice, A1_WHITE({ seconds: 600 }), { approveWith: tech });
-		await env.DB.prepare(`UPDATE jobs SET started_at = ? WHERE id = ?`).bind(Date.now() - 20_000, job.id).run();
+		await env.DB.prepare(`UPDATE jobs SET started_at = ? WHERE id = ?`)
+			.bind(Date.now() - 20_000, job.id)
+			.run();
 		const worker = (await import("../src/worker/index.ts")).default;
-		const { createExecutionContext, createScheduledController, waitOnExecutionContext } = await import("cloudflare:test");
+		const { createExecutionContext, createScheduledController, waitOnExecutionContext } =
+			await import("cloudflare:test");
 		const ctx = createExecutionContext();
 		await worker.scheduled(createScheduledController(), env, ctx);
 		await waitOnExecutionContext(ctx);
-		const row = await env.DB.prepare(`SELECT status FROM jobs WHERE id = ?`).bind(job.id).first<{ status: string }>();
+		const row = await env.DB.prepare(`SELECT status FROM jobs WHERE id = ?`)
+			.bind(job.id)
+			.first<{ status: string }>();
 		expect(row!.status).toBe("done");
 	});
 

@@ -12,9 +12,13 @@ export const bridge = new Hono<AppEnv>();
 bridge.use(async (c, next) => {
 	const token = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
 	if (!token) return c.json({ error: "Missing bridge token." }, 401);
-	const row = await c.env.DB.prepare(`SELECT id FROM bridges WHERE token_hash = ?`).bind(await sha256(token)).first<{ id: string }>();
+	const row = await c.env.DB.prepare(`SELECT id FROM bridges WHERE token_hash = ?`)
+		.bind(await sha256(token))
+		.first<{ id: string }>();
 	if (!row) return c.json({ error: "Unknown bridge token." }, 401);
-	await c.env.DB.prepare(`UPDATE bridges SET last_seen_at = ? WHERE id = ?`).bind(now(), row.id).run();
+	await c.env.DB.prepare(`UPDATE bridges SET last_seen_at = ? WHERE id = ?`)
+		.bind(now(), row.id)
+		.run();
 	await next();
 });
 
@@ -27,7 +31,11 @@ bridge.post("/poll", async (c) => {
 	if (!Array.isArray(printers) || !printers.length) return c.json({ commands: [] });
 	const ph = printers.map(() => "?").join(",");
 	const t = now();
-	await c.env.DB.prepare(`UPDATE printers SET last_seen_at = ? WHERE id IN (${ph}) AND mode = 'auto'`).bind(t, ...printers).run();
+	await c.env.DB.prepare(
+		`UPDATE printers SET last_seen_at = ? WHERE id IN (${ph}) AND mode = 'auto'`,
+	)
+		.bind(t, ...printers)
+		.run();
 	const { results } = await c.env.DB.prepare(
 		`SELECT c.id, c.printer_id AS printerId, c.job_id AS jobId, c.type, j.plate_index AS plateIndex, j.filename
 		 FROM bridge_commands c LEFT JOIN jobs j ON j.id = c.job_id
@@ -45,7 +53,9 @@ bridge.post("/commands/:id/result", async (c) => {
 		.bind(c.req.param("id"))
 		.first<{ id: string; job_id: string | null; printer_id: string; type: string }>();
 	if (!cmd) return c.json({ error: "Not found." }, 404);
-	await c.env.DB.prepare(`UPDATE bridge_commands SET status = ?, error = ?, updated_at = ? WHERE id = ?`)
+	await c.env.DB.prepare(
+		`UPDATE bridge_commands SET status = ?, error = ?, updated_at = ? WHERE id = ?`,
+	)
 		.bind(ok ? "done" : "error", error ?? null, now(), cmd.id)
 		.run();
 	if (!ok && cmd.type === "start" && cmd.job_id) {
@@ -54,11 +64,18 @@ bridge.post("/commands/:id/result", async (c) => {
 			c.env.DB.prepare(
 				`UPDATE jobs SET status = 'queued', printer_id = NULL, spool_id = NULL, updated_at = ? WHERE id = ? AND status = 'assigned'`,
 			).bind(now(), cmd.job_id),
-			c.env.DB.prepare(`UPDATE printers SET status = 'offline', current_job_id = NULL WHERE id = ?`).bind(cmd.printer_id),
-			eventStmt(c.env.DB, "dispatch_failed", `Couldn't send the print to the printer: ${error ?? "unknown error"}. Printer set offline.`, {
-				jobId: cmd.job_id,
-				printerId: cmd.printer_id,
-			}),
+			c.env.DB.prepare(
+				`UPDATE printers SET status = 'offline', current_job_id = NULL WHERE id = ?`,
+			).bind(cmd.printer_id),
+			eventStmt(
+				c.env.DB,
+				"dispatch_failed",
+				`Couldn't send the print to the printer: ${error ?? "unknown error"}. Printer set offline.`,
+				{
+					jobId: cmd.job_id,
+					printerId: cmd.printer_id,
+				},
+			),
 		]);
 	}
 	return c.json({ ok: true });
@@ -66,7 +83,9 @@ bridge.post("/commands/:id/result", async (c) => {
 
 /** The .3mf for a start command. */
 bridge.get("/jobs/:id/file", async (c) => {
-	const job = await c.env.DB.prepare(`SELECT file_key FROM jobs WHERE id = ?`).bind(c.req.param("id")).first<{ file_key: string }>();
+	const job = await c.env.DB.prepare(`SELECT file_key FROM jobs WHERE id = ?`)
+		.bind(c.req.param("id"))
+		.first<{ file_key: string }>();
 	if (!job) return c.json({ error: "Not found." }, 404);
 	const obj = await c.env.FILES.get(job.file_key);
 	if (!obj) return c.json({ error: "File missing." }, 404);
@@ -87,9 +106,15 @@ bridge.post("/status", async (c) => {
 		error?: string;
 	}>();
 	const db = c.env.DB;
-	const printer = await db.prepare(`SELECT * FROM printers WHERE id = ?`).bind(s.printerId).first<PrinterRow>();
+	const printer = await db
+		.prepare(`SELECT * FROM printers WHERE id = ?`)
+		.bind(s.printerId)
+		.first<PrinterRow>();
 	if (!printer) return c.json({ error: "Unknown printer." }, 404);
-	await db.prepare(`UPDATE printers SET last_seen_at = ? WHERE id = ?`).bind(now(), printer.id).run();
+	await db
+		.prepare(`UPDATE printers SET last_seen_at = ? WHERE id = ?`)
+		.bind(now(), printer.id)
+		.run();
 
 	const jobId = s.jobId ?? printer.current_job_id;
 	if (!jobId) return c.json({ ok: true });
@@ -103,7 +128,10 @@ bridge.post("/status", async (c) => {
 		await startPrinting(ctx, job.id, "printer reported it started");
 	}
 	if (state === "RUNNING" || state === "PAUSE") {
-		await db.prepare(`UPDATE jobs SET progress = ? WHERE id = ? AND status = 'printing'`).bind(progress, job.id).run();
+		await db
+			.prepare(`UPDATE jobs SET progress = ? WHERE id = ? AND status = 'printing'`)
+			.bind(progress, job.id)
+			.run();
 	} else if (state === "FINISH" && job.status === "printing") {
 		await finishJob(ctx, job.id, "done", 1);
 	} else if (state === "FAILED" && job.status === "printing") {

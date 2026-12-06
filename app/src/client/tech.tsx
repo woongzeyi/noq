@@ -2,7 +2,15 @@
 // or reject. Everything else is optional control.
 
 import { useState } from "react";
-import type { JobSummary, Printer, PrinterMode, Settings, Spool, UsageStats, User } from "../shared/types.ts";
+import type {
+	JobSummary,
+	Printer,
+	PrinterMode,
+	Settings,
+	Spool,
+	UsageStats,
+	User,
+} from "../shared/types.ts";
 import {
 	ActionButton,
 	ColourDot,
@@ -29,7 +37,9 @@ import {
 // ---------------------------------------------------------------- approvals
 
 export function Approvals() {
-	const { data, reload } = usePoll<{ jobs: JobSummary[] }>("/jobs?scope=all&status=pending_approval");
+	const { data, reload } = usePoll<{ jobs: JobSummary[] }>(
+		"/jobs?scope=all&status=pending_approval",
+	);
 	const jobs = data?.jobs ?? [];
 	return (
 		<div className="page">
@@ -37,7 +47,11 @@ export function Approvals() {
 				<div>
 					<h1>Approvals</h1>
 					<p className="muted">
-						{data ? (jobs.length ? `${jobs.length} print${jobs.length > 1 ? "s" : ""} waiting for your OK.` : "Students' print requests wait here for your OK.") : "Loading…"}
+						{data
+							? jobs.length
+								? `${jobs.length} print${jobs.length > 1 ? "s" : ""} waiting for your OK.`
+								: "Students' print requests wait here for your OK."
+							: "Loading…"}
 					</p>
 				</div>
 			</header>
@@ -46,11 +60,19 @@ export function Approvals() {
 					<div className="empty all-clear">
 						<span className="all-clear-mark" aria-hidden="true">
 							<svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-								<path d="M4.5 10.5 8.25 14 15.5 6.5" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" />
+								<path
+									d="M4.5 10.5 8.25 14 15.5 6.5"
+									stroke="currentColor"
+									strokeWidth="2.25"
+									strokeLinecap="round"
+									strokeLinejoin="round"
+								/>
 							</svg>
 						</span>
 						<h2>All caught up</h2>
-						<p className="muted">New print requests appear here{"\u00a0"}(and in Telegram, if it's linked).</p>
+						<p className="muted">
+							New print requests appear here{"\u00a0"}(and in Telegram, if it's linked).
+						</p>
 					</div>
 					<LabGlance />
 				</>
@@ -72,11 +94,18 @@ function LabGlance() {
 	const queued = usePoll<{ jobs: JobSummary[] }>("/jobs?scope=all&status=queued", 8000).data?.jobs;
 	if (!printers || !spools || !queued) return null;
 	const count = (st: string) => printers.filter((p) => p.status === st).length;
-	const low = spools.filter((s) => stockLevel(s) !== "ok").sort((a, b) => a.remainingGrams - b.remainingGrams);
+	const low = spools
+		.filter((s) => stockLevel(s) !== "ok")
+		.sort((a, b) => a.remainingGrams - b.remainingGrams);
 	const tiles = [
 		{ to: "/tech/printers", value: count("idle"), label: `of ${printers.length} printers free` },
 		{ to: "/tech/printers", value: count("printing"), label: "printing now" },
-		{ to: "/tech/printers", value: count("awaiting_clear"), label: "need the bed cleared", tone: count("awaiting_clear") ? "warn" : "" },
+		{
+			to: "/tech/printers",
+			value: count("awaiting_clear"),
+			label: "need the bed cleared",
+			tone: count("awaiting_clear") ? "warn" : "",
+		},
 		{ to: "/tech/queue", value: queued.length, label: "waiting in the queue" },
 	];
 	return (
@@ -84,7 +113,11 @@ function LabGlance() {
 			<h2 className="section-title">The lab right now</h2>
 			<div className="glance">
 				{tiles.map((t) => (
-					<Link key={t.label} to={t.to} className={`total glance-tile ${t.tone ? `tone-${t.tone}` : ""}`}>
+					<Link
+						key={t.label}
+						to={t.to}
+						className={`total glance-tile ${t.tone ? `tone-${t.tone}` : ""}`}
+					>
 						<div className="total-value">{t.value}</div>
 						<div className="small">{t.label}</div>
 					</Link>
@@ -99,7 +132,9 @@ function LabGlance() {
 							<span className="grow">
 								{s.colorName} {s.material}
 							</span>
-							<span className={`badge tone-${stockLevel(s)}`}>{fmtGrams(s.remainingGrams)} left</span>
+							<span className={`badge tone-${stockLevel(s)}`}>
+								{fmtGrams(s.remainingGrams)} left
+							</span>
 						</div>
 					))}
 				</Link>
@@ -210,7 +245,10 @@ export function Printers() {
 			<header className="page-head">
 				<div>
 					<h1>Printers</h1>
-					<p className="muted">Jobs go to the free printer with the right filament and the fewest print-hours this week.</p>
+					<p className="muted">
+						Jobs go to the free printer with the right filament and the fewest print-hours this
+						week.
+					</p>
 				</div>
 				<button className="btn btn-secondary" onClick={() => setAdding((a) => !a)}>
 					Add printer
@@ -275,7 +313,17 @@ function AddPrinter({ onDone }: { onDone: () => void }) {
 	);
 }
 
-function PrinterCard({ printer: p, spools, maxUsage, onChange }: { printer: Printer; spools: Spool[]; maxUsage: number; onChange: () => void }) {
+function PrinterCard({
+	printer: p,
+	spools,
+	maxUsage,
+	onChange,
+}: {
+	printer: Printer;
+	spools: Spool[];
+	maxUsage: number;
+	onChange: () => void;
+}) {
 	const [editing, setEditing] = useState(false);
 	const j = p.currentJob;
 	const stale = p.mode === "auto" && (!p.lastSeenAt || Date.now() - p.lastSeenAt > 120_000);
@@ -296,7 +344,11 @@ function PrinterCard({ printer: p, spools, maxUsage, onChange }: { printer: Prin
 				</div>
 				<span className={`badge printer-${p.status}`}>{PRINTER_STATUS_LABEL[p.status]}</span>
 			</div>
-			{stale && <p className="error-box small">The bridge laptop hasn't checked in. Auto-dispatch to this printer is paused.</p>}
+			{stale && (
+				<p className="error-box small">
+					The bridge laptop hasn't checked in. Auto-dispatch to this printer is paused.
+				</p>
+			)}
 
 			{j ? (
 				<Link to={`/jobs/${j.id}`} className="printer-job">
@@ -304,20 +356,27 @@ function PrinterCard({ printer: p, spools, maxUsage, onChange }: { printer: Prin
 					<div className="grow">
 						<div className="row-title">{j.title}</div>
 						<div className="muted small">{j.ownerName}</div>
-						{j.status === "printing" && <ProgressBar value={j.progress} label={`${p.name} progress`} />}
+						{j.status === "printing" && (
+							<ProgressBar value={j.progress} label={`${p.name} progress`} />
+						)}
 						{j.status === "printing" && (
 							<div className="muted small">
-								{Math.round(j.progress * 100)}% · {fmtDuration(j.estSeconds * (1 - j.progress))} left
+								{Math.round(j.progress * 100)}% · {fmtDuration(j.estSeconds * (1 - j.progress))}{" "}
+								left
 							</div>
 						)}
 						{j.status === "slot_offered" && j.slotExpiresAt && (
 							<div className="muted small">Student must start it by {fmtTime(j.slotExpiresAt)}</div>
 						)}
-						{j.status !== "printing" && j.status !== "slot_offered" && <StatusBadge status={j.status} />}
+						{j.status !== "printing" && j.status !== "slot_offered" && (
+							<StatusBadge status={j.status} />
+						)}
 					</div>
 				</Link>
 			) : (
-				<p className="muted small printer-empty">{p.status === "offline" ? "Out of rotation." : "Nothing on it."}</p>
+				<p className="muted small printer-empty">
+					{p.status === "offline" ? "Out of rotation." : "Nothing on it."}
+				</p>
 			)}
 
 			<TechJobActions printer={p} onChange={onChange} />
@@ -329,7 +388,9 @@ function PrinterCard({ printer: p, spools, maxUsage, onChange }: { printer: Prin
 						<span>
 							{p.spool.colorName} {p.spool.material}
 						</span>
-						<span className={`small stock-text stock-${stockLevel(p.spool)}`}>{fmtGrams(p.spool.remainingGrams)} left</span>
+						<span className={`small stock-text stock-${stockLevel(p.spool)}`}>
+							{fmtGrams(p.spool.remainingGrams)} left
+						</span>
 					</>
 				) : (
 					<span className="muted small">No filament loaded</span>
@@ -341,7 +402,9 @@ function PrinterCard({ printer: p, spools, maxUsage, onChange }: { printer: Prin
 						value=""
 						onChange={async (e) => {
 							const v = e.target.value;
-							await post(`/printers/${p.id}/spool`, { spoolId: v === "none" ? null : v }).catch((err: Error) => toast(err.message, "bad"));
+							await post(`/printers/${p.id}/spool`, { spoolId: v === "none" ? null : v }).catch(
+								(err: Error) => toast(err.message, "bad"),
+							);
 							onChange();
 						}}
 					>
@@ -367,7 +430,11 @@ function PrinterCard({ printer: p, spools, maxUsage, onChange }: { printer: Prin
 			</div>
 
 			<div className="actions">
-				<button className="btn btn-secondary small" aria-expanded={editing} onClick={() => setEditing((e) => !e)}>
+				<button
+					className="btn btn-secondary small"
+					aria-expanded={editing}
+					onClick={() => setEditing((e) => !e)}
+				>
 					{editing ? "Close settings" : "Printer settings"}
 				</button>
 			</div>
@@ -375,7 +442,14 @@ function PrinterCard({ printer: p, spools, maxUsage, onChange }: { printer: Prin
 				<div className="printer-edit">
 					<label className="field">
 						<span>How prints start</span>
-						<select value={p.mode} onChange={(e) => patch({ mode: e.target.value }, "Mode changed.").catch((err: Error) => toast(err.message, "bad"))}>
+						<select
+							value={p.mode}
+							onChange={(e) =>
+								patch({ mode: e.target.value }, "Mode changed.").catch((err: Error) =>
+									toast(err.message, "bad"),
+								)
+							}
+						>
 							{Object.entries(MODE_LABEL).map(([k, v]) => (
 								<option key={k} value={k}>
 									{v}
@@ -384,14 +458,19 @@ function PrinterCard({ printer: p, spools, maxUsage, onChange }: { printer: Prin
 						</select>
 					</label>
 					<p className="muted small">
-						<b>Automatic</b>: the bridge laptop sends jobs to the printer. <b>Technician prints</b>: you start each job by hand.{" "}
-						<b>Students print</b>: the student gets a slot and starts it. <b>Simulated</b>: a fake printer for demos.
+						<b>Automatic</b>: the bridge laptop sends jobs to the printer. <b>Technician prints</b>:
+						you start each job by hand. <b>Students print</b>: the student gets a slot and starts
+						it. <b>Simulated</b>: a fake printer for demos.
 					</p>
 					<div className="actions">
 						{p.status === "offline" ? (
-							<ActionButton onClick={() => patch({ offline: false }, "Back in rotation.")}>Put back in rotation</ActionButton>
+							<ActionButton onClick={() => patch({ offline: false }, "Back in rotation.")}>
+								Put back in rotation
+							</ActionButton>
 						) : (
-							<ActionButton onClick={() => patch({ offline: true }, "Taken out of rotation.")}>Take offline</ActionButton>
+							<ActionButton onClick={() => patch({ offline: true }, "Taken out of rotation.")}>
+								Take offline
+							</ActionButton>
 						)}
 						<ActionButton
 							kind="ghost"
@@ -404,7 +483,9 @@ function PrinterCard({ printer: p, spools, maxUsage, onChange }: { printer: Prin
 							Remove
 						</ActionButton>
 					</div>
-					<p className="muted small">Printer ID for the bridge config: <code>{p.id}</code></p>
+					<p className="muted small">
+						Printer ID for the bridge config: <code>{p.id}</code>
+					</p>
 				</div>
 			)}
 		</article>
@@ -425,7 +506,11 @@ function TechJobActions({ printer: p, onChange }: { printer: Printer; onChange: 
 			<a key="dl" className="btn btn-secondary" href={`/api/jobs/${j.id}/file`}>
 				Download file
 			</a>,
-			<ActionButton key="s" kind="primary" onClick={act(`/jobs/${j.id}/started`, "Marked as printing.")}>
+			<ActionButton
+				key="s"
+				kind="primary"
+				onClick={act(`/jobs/${j.id}/started`, "Marked as printing.")}
+			>
 				I've started it
 			</ActionButton>,
 		);
@@ -439,7 +524,11 @@ function TechJobActions({ printer: p, onChange }: { printer: Printer; onChange: 
 	}
 	if (j?.status === "printing" && (p.mode === "tech_manual" || p.mode === "student_self")) {
 		buttons.push(
-			<ActionButton key="d" kind="primary" onClick={act(`/jobs/${j.id}/done`, "Marked as finished.")}>
+			<ActionButton
+				key="d"
+				kind="primary"
+				onClick={act(`/jobs/${j.id}/done`, "Marked as finished.")}
+			>
 				Finished
 			</ActionButton>,
 		);
@@ -467,7 +556,11 @@ function TechJobActions({ printer: p, onChange }: { printer: Printer; onChange: 
 	}
 	if (p.status === "awaiting_clear") {
 		buttons.push(
-			<ActionButton key="c" kind="primary" onClick={act(`/printers/${p.id}/clear-bed`, "Plate cleared.")}>
+			<ActionButton
+				key="c"
+				kind="primary"
+				onClick={act(`/printers/${p.id}/clear-bed`, "Plate cleared.")}
+			>
 				Plate cleared
 			</ActionButton>,
 		);
@@ -478,9 +571,13 @@ function TechJobActions({ printer: p, onChange }: { printer: Printer; onChange: 
 // ---------------------------------------------------------------- queue
 
 export function Queue() {
-	const { data, reload } = usePoll<{ jobs: JobSummary[] }>("/jobs?scope=all&status=queued,assigned,slot_offered,printing,done");
+	const { data, reload } = usePoll<{ jobs: JobSummary[] }>(
+		"/jobs?scope=all&status=queued,assigned,slot_offered,printing,done",
+	);
 	const jobs = data?.jobs ?? [];
-	const queued = jobs.filter((j) => j.status === "queued").sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
+	const queued = jobs
+		.filter((j) => j.status === "queued")
+		.sort((a, b) => (a.queuePosition ?? 0) - (b.queuePosition ?? 0));
 	const onPrinters = jobs.filter((j) => j.status !== "queued");
 	const move = (j: JobSummary, action: string) => async () => {
 		await post(`/jobs/${j.id}/priority`, { action });
@@ -491,7 +588,9 @@ export function Queue() {
 			<header className="page-head">
 				<div>
 					<h1>Queue</h1>
-					<p className="muted">First come, first served. You can move a print up if it's urgent; you don't have to.</p>
+					<p className="muted">
+						First come, first served. You can move a print up if it's urgent; you don't have to.
+					</p>
 				</div>
 			</header>
 			<section>
@@ -507,8 +606,8 @@ export function Queue() {
 									{j.title} {j.priority > 0 && <span className="badge tone-accent">Priority</span>}
 								</div>
 								<div className="muted small">
-									{j.ownerName} · {fmtDuration(j.estSeconds)} · <ColourDot hex={j.colorHex} /> {fmtGrams(j.estGrams)} {j.material} ·{" "}
-									{j.printerModel}
+									{j.ownerName} · {fmtDuration(j.estSeconds)} · <ColourDot hex={j.colorHex} />{" "}
+									{fmtGrams(j.estGrams)} {j.material} · {j.printerModel}
 								</div>
 							</Link>
 							<div className="actions tight">
@@ -541,9 +640,9 @@ export function Queue() {
 							<div className="grow">
 								<div className="row-title">{j.title}</div>
 								<div className="muted small">
-										{j.ownerName} · {j.printerName}
-										{j.printerModelName ? ` (${j.printerModelName})` : ""}
-									</div>
+									{j.ownerName} · {j.printerName}
+									{j.printerModelName ? ` (${j.printerModelName})` : ""}
+								</div>
 							</div>
 							<StatusBadge status={j.status} />
 						</Link>
@@ -562,14 +661,17 @@ export function Filament() {
 	const [adding, setAdding] = useState(false);
 	const spools = data?.spools ?? [];
 	const byMaterial = new Map<string, number>();
-	for (const s of spools) byMaterial.set(s.material, (byMaterial.get(s.material) ?? 0) + s.remainingGrams);
+	for (const s of spools)
+		byMaterial.set(s.material, (byMaterial.get(s.material) ?? 0) + s.remainingGrams);
 	const printerName = (id: string | null) => printers.data?.printers.find((p) => p.id === id)?.name;
 	return (
 		<div className="page">
 			<header className="page-head">
 				<div>
 					<h1>Filament</h1>
-					<p className="muted">Updated automatically after every print. Correct a spool if you weigh it.</p>
+					<p className="muted">
+						Updated automatically after every print. Correct a spool if you weigh it.
+					</p>
 				</div>
 				<div className="actions">
 					<a className="btn btn-ghost" href="/api/usage.csv">
@@ -598,16 +700,27 @@ export function Filament() {
 	);
 }
 
-function SpoolRow({ spool: s, printerName, onChange }: { spool: Spool; printerName?: string; onChange: () => void }) {
+function SpoolRow({
+	spool: s,
+	printerName,
+	onChange,
+}: {
+	spool: Spool;
+	printerName?: string;
+	onChange: () => void;
+}) {
 	const level = stockLevel(s);
 	return (
 		<div className="list-row spool-row">
 			<span className="spool-swatch" style={{ background: s.colorHex }} />
 			<div className="grow">
 				<div className="row-title">
-					{s.colorName} {s.material} {level !== "ok" && <span className={`badge tone-${level}`}>{STOCK_LABEL[level]}</span>}
+					{s.colorName} {s.material}{" "}
+					{level !== "ok" && <span className={`badge tone-${level}`}>{STOCK_LABEL[level]}</span>}
 				</div>
-				<div className="muted small">{printerName ? `Loaded on ${printerName}` : "On the shelf"}</div>
+				<div className="muted small">
+					{printerName ? `Loaded on ${printerName}` : "On the shelf"}
+				</div>
 				<StockBar spool={s} />
 			</div>
 			<div className="right spool-amount">
@@ -618,7 +731,10 @@ function SpoolRow({ spool: s, printerName, onChange }: { spool: Spool; printerNa
 				<ActionButton
 					className="small"
 					onClick={async () => {
-						const v = window.prompt(`Weighed ${s.colorName} ${s.material}? Enter the filament left in grams (without the empty spool):`, String(Math.round(s.remainingGrams)));
+						const v = window.prompt(
+							`Weighed ${s.colorName} ${s.material}? Enter the filament left in grams (without the empty spool):`,
+							String(Math.round(s.remainingGrams)),
+						);
 						if (v === null || Number.isNaN(Number(v))) return;
 						await api(`/spools/${s.id}`, { method: "PATCH", json: { remainingGrams: Number(v) } });
 						toast("Spool corrected.");
@@ -659,15 +775,28 @@ function AddSpool({ onDone }: { onDone: () => void }) {
 			</label>
 			<label className="field">
 				<span>Colour name</span>
-				<input value={colorName} onChange={(e) => setColorName(e.target.value)} placeholder="White" />
+				<input
+					value={colorName}
+					onChange={(e) => setColorName(e.target.value)}
+					placeholder="White"
+				/>
 			</label>
 			<label className="field">
 				<span>Colour</span>
-				<input type="color" value={colorHex} onChange={(e) => setColorHex(e.target.value.toUpperCase())} />
+				<input
+					type="color"
+					value={colorHex}
+					onChange={(e) => setColorHex(e.target.value.toUpperCase())}
+				/>
 			</label>
 			<label className="field">
 				<span>Filament (g)</span>
-				<input type="number" value={grams} min={1} onChange={(e) => setGrams(Number(e.target.value))} />
+				<input
+					type="number"
+					value={grams}
+					min={1}
+					onChange={(e) => setGrams(Number(e.target.value))}
+				/>
 			</label>
 			<ActionButton
 				kind="primary"
@@ -687,7 +816,12 @@ function AddSpool({ onDone }: { onDone: () => void }) {
 
 export function Usage() {
 	const { data } = usePoll<{ stats: UsageStats }>("/stats", 15000);
-	if (!data) return <div className="page"><p className="muted">Loading…</p></div>;
+	if (!data)
+		return (
+			<div className="page">
+				<p className="muted">Loading…</p>
+			</div>
+		);
 	const s = data.stats;
 	const maxP = Math.max(1, ...s.perPrinter.map((p) => p.seconds7d));
 	const maxU = Math.max(1, ...s.perUser30d.map((u) => u.grams));
@@ -696,7 +830,9 @@ export function Usage() {
 			<header className="page-head">
 				<div>
 					<h1>Usage</h1>
-					<p className="muted">The filament record that used to live in the spreadsheet, kept automatically.</p>
+					<p className="muted">
+						The filament record that used to live in the spreadsheet, kept automatically.
+					</p>
 				</div>
 				<a className="btn btn-secondary" href="/api/usage.csv">
 					Export CSV
@@ -759,7 +895,13 @@ export function Usage() {
 									<td>{r.ownerName}</td>
 									<td>{r.printerName}</td>
 									<td className="num">{fmtGrams(r.grams)}</td>
-									<td>{r.outcome === "done" ? "Finished" : r.outcome === "failed" ? "Failed" : "Cancelled"}</td>
+									<td>
+										{r.outcome === "done"
+											? "Finished"
+											: r.outcome === "failed"
+												? "Failed"
+												: "Cancelled"}
+									</td>
 								</tr>
 							))}
 						</tbody>
@@ -772,9 +914,20 @@ export function Usage() {
 
 // ---------------------------------------------------------------- settings
 
-export function TechSettings({ user, config, onUserChange }: { user: User; config: { demo: boolean; telegram: boolean }; onUserChange: () => void }) {
+export function TechSettings({
+	user,
+	config,
+	onUserChange,
+}: {
+	user: User;
+	config: { demo: boolean; telegram: boolean };
+	onUserChange: () => void;
+}) {
 	const { data, reload } = usePoll<{ settings: Settings }>("/settings", 0);
-	const bridges = usePoll<{ bridges: { id: string; name: string; lastSeenAt: number | null }[] }>("/bridges", 0);
+	const bridges = usePoll<{ bridges: { id: string; name: string; lastSeenAt: number | null }[] }>(
+		"/bridges",
+		0,
+	);
 	const [newToken, setNewToken] = useState<string | null>(null);
 	const s = data?.settings;
 	const save = async (patch: Partial<Settings>) => {
@@ -836,29 +989,55 @@ export function TechSettings({ user, config, onUserChange }: { user: User; confi
 					<div className="form-grid">
 						<label className="field">
 							<span>Prints a student can have waiting</span>
-							<input type="number" min={1} max={20} defaultValue={s.maxQueuedPerUser} onBlur={(e) => save({ maxQueuedPerUser: Number(e.target.value) })} />
+							<input
+								type="number"
+								min={1}
+								max={20}
+								defaultValue={s.maxQueuedPerUser}
+								onBlur={(e) => save({ maxQueuedPerUser: Number(e.target.value) })}
+							/>
 						</label>
 						<label className="field">
 							<span>Prints a student can have on printers at once</span>
-							<input type="number" min={1} max={10} defaultValue={s.maxPrintingPerUser} onBlur={(e) => save({ maxPrintingPerUser: Number(e.target.value) })} />
+							<input
+								type="number"
+								min={1}
+								max={10}
+								defaultValue={s.maxPrintingPerUser}
+								onBlur={(e) => save({ maxPrintingPerUser: Number(e.target.value) })}
+							/>
 						</label>
 						<label className="field">
 							<span>Filament matching</span>
-							<select value={s.colorMatch} onChange={(e) => save({ colorMatch: e.target.value as Settings["colorMatch"] })}>
+							<select
+								value={s.colorMatch}
+								onChange={(e) => save({ colorMatch: e.target.value as Settings["colorMatch"] })}
+							>
 								<option value="strict">Material and colour</option>
 								<option value="material_only">Material only</option>
 							</select>
 						</label>
 						<label className="field">
 							<span>"Print again" after a failure</span>
-							<select value={s.requeuePosition} onChange={(e) => save({ requeuePosition: e.target.value as Settings["requeuePosition"] })}>
+							<select
+								value={s.requeuePosition}
+								onChange={(e) =>
+									save({ requeuePosition: e.target.value as Settings["requeuePosition"] })
+								}
+							>
 								<option value="keep">Keeps its place</option>
 								<option value="back">Goes to the back</option>
 							</select>
 						</label>
 						<label className="field">
 							<span>Student self-print: minutes to start</span>
-							<input type="number" min={5} max={240} defaultValue={s.slotWindowMinutes} onBlur={(e) => save({ slotWindowMinutes: Number(e.target.value) })} />
+							<input
+								type="number"
+								min={5}
+								max={240}
+								defaultValue={s.slotWindowMinutes}
+								onBlur={(e) => save({ slotWindowMinutes: Number(e.target.value) })}
+							/>
 						</label>
 						<label className="field">
 							<span>Approval</span>
@@ -873,23 +1052,39 @@ export function TechSettings({ user, config, onUserChange }: { user: User; confi
 							<input
 								type="checkbox"
 								checked={s.openingHours.enabled}
-								onChange={(e) => save({ openingHours: { ...s.openingHours, enabled: e.target.checked } })}
+								onChange={(e) =>
+									save({ openingHours: { ...s.openingHours, enabled: e.target.checked } })
+								}
 							/>
 							<span>Only start prints that finish before closing</span>
 						</label>
 						<label className="field">
 							<span>Opens</span>
-							<input type="time" defaultValue={s.openingHours.open} onBlur={(e) => save({ openingHours: { ...s.openingHours, open: e.target.value } })} />
+							<input
+								type="time"
+								defaultValue={s.openingHours.open}
+								onBlur={(e) => save({ openingHours: { ...s.openingHours, open: e.target.value } })}
+							/>
 						</label>
 						<label className="field">
 							<span>Closes</span>
-							<input type="time" defaultValue={s.openingHours.close} onBlur={(e) => save({ openingHours: { ...s.openingHours, close: e.target.value } })} />
+							<input
+								type="time"
+								defaultValue={s.openingHours.close}
+								onBlur={(e) => save({ openingHours: { ...s.openingHours, close: e.target.value } })}
+							/>
 						</label>
 					</div>
 					<h3 className="sub-title">Simulated printers</h3>
 					<label className="field">
 						<span>Speed (times faster than real time)</span>
-						<input type="number" min={1} max={600} defaultValue={s.simSpeed} onBlur={(e) => save({ simSpeed: Number(e.target.value) })} />
+						<input
+							type="number"
+							min={1}
+							max={600}
+							defaultValue={s.simSpeed}
+							onBlur={(e) => save({ simSpeed: Number(e.target.value) })}
+						/>
 					</label>
 				</section>
 			)}
@@ -897,15 +1092,17 @@ export function TechSettings({ user, config, onUserChange }: { user: User; confi
 			<section className="card">
 				<h2 className="section-title">Bridge laptops (automatic printing)</h2>
 				<p className="muted small">
-					The bridge runs on a laptop on the makerspace network and talks to the printers. Create a token here and put it in the bridge's
-					config file. See <code>bridge/README.md</code>.
+					The bridge runs on a laptop on the makerspace network and talks to the printers. Create a
+					token here and put it in the bridge's config file. See <code>bridge/README.md</code>.
 				</p>
 				<div className="list">
 					{bridges.data?.bridges.map((b) => (
 						<div key={b.id} className="list-row">
 							<div className="grow">
 								<div className="row-title">{b.name}</div>
-								<div className="muted small">{b.lastSeenAt ? `Last seen ${fmtAgo(b.lastSeenAt)}` : "Never connected"}</div>
+								<div className="muted small">
+									{b.lastSeenAt ? `Last seen ${fmtAgo(b.lastSeenAt)}` : "Never connected"}
+								</div>
 							</div>
 							<ActionButton
 								kind="ghost"
@@ -922,7 +1119,9 @@ export function TechSettings({ user, config, onUserChange }: { user: User; confi
 				</div>
 				{newToken && (
 					<div className="token-box">
-						<p className="small">Copy this token into the bridge config now. It won't be shown again.</p>
+						<p className="small">
+							Copy this token into the bridge config now. It won't be shown again.
+						</p>
 						<code>{newToken}</code>
 					</div>
 				)}
@@ -942,7 +1141,9 @@ export function TechSettings({ user, config, onUserChange }: { user: User; confi
 			{config.demo && (
 				<section className="card">
 					<h2 className="section-title">Demo</h2>
-					<p className="muted small">Wipes all prints and restores the sample printers and spools.</p>
+					<p className="muted small">
+						Wipes all prints and restores the sample printers and spools.
+					</p>
 					<ActionButton
 						kind="danger"
 						confirm="Reset all demo data?"

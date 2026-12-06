@@ -35,7 +35,9 @@ app.use(async (c, next) => {
 	c.set("appUrl", appUrl);
 	// Remember the public URL so cron-triggered notifications can link back.
 	c.executionCtx.waitUntil(
-		c.env.DB.prepare(`INSERT INTO meta (key, value) VALUES ('app_url', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
+		c.env.DB.prepare(
+			`INSERT INTO meta (key, value) VALUES ('app_url', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+		)
 			.bind(appUrl)
 			.run(),
 	);
@@ -66,7 +68,8 @@ app.post("/auth/request", async (c) => {
 	const { email } = await c.req.json<{ email: string }>().catch(() => ({ email: "" }));
 	const clean = (email || "").trim().toLowerCase();
 	if (!clean) return c.json({ error: "Email is required." }, 400);
-	if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean)) return c.json({ error: "Enter a valid email address." }, 400);
+	if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clean))
+		return c.json({ error: "Enter a valid email address." }, 400);
 	if (!emailAllowed(c.env, clean))
 		return c.json(
 			{ error: "Sign in with your @student.monash.edu or @monash.edu email address." },
@@ -83,7 +86,11 @@ app.post("/auth/request", async (c) => {
 	});
 	// Without email set up, the demo deployment shows the link directly so it can still be tried.
 	if (!sent && isDemo(c.env)) return c.json({ ok: true, devLink: link });
-	if (!sent) return c.json({ error: "Couldn't send the email. Ask the lab technician to check the email setup." }, 503);
+	if (!sent)
+		return c.json(
+			{ error: "Couldn't send the email. Ask the lab technician to check the email setup." },
+			503,
+		);
 	return c.json({ ok: true });
 });
 
@@ -102,7 +109,8 @@ app.post("/auth/demo", async (c) => {
 	if (!d) return c.json({ error: "Unknown demo user." }, 400);
 	// Demo accounts only exist in demo mode; findOrCreateUser would otherwise create
 	// a @demo.local account on a real deployment.
-	if (!Object.values(DEMO_USERS).some((x) => x.email === d.email)) return c.json({ error: "Unknown demo user." }, 400);
+	if (!Object.values(DEMO_USERS).some((x) => x.email === d.email))
+		return c.json({ error: "Unknown demo user." }, 400);
 	const user = await findOrCreateUser(c.env, d.email, d.name);
 	await startSession(c, user.id);
 	return c.json({ user: toUser(user) });
@@ -118,7 +126,9 @@ app.patch("/me", async (c) => {
 	if (!u) return c.json({ error: "Please sign in." }, 401);
 	const { name } = await c.req.json<{ name: string }>();
 	if (!name?.trim()) return c.json({ error: "Name can't be empty." }, 400);
-	await c.env.DB.prepare(`UPDATE users SET name = ?, name_set = 1 WHERE id = ?`).bind(name.trim().slice(0, 60), u.id).run();
+	await c.env.DB.prepare(`UPDATE users SET name = ?, name_set = 1 WHERE id = ?`)
+		.bind(name.trim().slice(0, 60), u.id)
+		.run();
 	return c.json({ ok: true });
 });
 
@@ -127,7 +137,11 @@ app.route("/", admin);
 
 app.all("*", (c) => c.json({ error: "Not found." }, 404));
 
-async function requestTick(env: Env, appUrl: string, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<void> {
+async function requestTick(
+	env: Env,
+	appUrl: string,
+	ctx: { waitUntil(p: Promise<unknown>): void },
+): Promise<void> {
 	const now = Date.now();
 	// Claim this minute atomically so concurrent requests don't tick twice.
 	const claimed = await env.DB.prepare(
@@ -144,7 +158,9 @@ export default {
 	fetch: app.fetch,
 	async scheduled(_event, env, ctx) {
 		await ensureSchema(env.DB);
-		const row = await env.DB.prepare(`SELECT value FROM meta WHERE key = 'app_url'`).first<{ value: string }>();
+		const row = await env.DB.prepare(`SELECT value FROM meta WHERE key = 'app_url'`).first<{
+			value: string;
+		}>();
 		await tick({ env, appUrl: row?.value ?? "", bg: (p) => ctx.waitUntil(p) });
 	},
 } satisfies ExportedHandler<Env>;

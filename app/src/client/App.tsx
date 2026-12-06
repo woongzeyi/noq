@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import type { User } from "../shared/types.ts";
-import { APP_NAME, ActionButton, BrandMark, Link, Toasts, api, navigate, post, usePath, usePoll, toast } from "./lib.tsx";
+import {
+	APP_NAME,
+	ActionButton,
+	BrandMark,
+	Link,
+	Toasts,
+	api,
+	navigate,
+	post,
+	usePath,
+	usePoll,
+	toast,
+} from "./lib.tsx";
 import { JobDetail, MyPrints, NewPrint } from "./student.tsx";
 import { Approvals, Filament, Printers, Queue, TechSettings, Usage } from "./tech.tsx";
 
@@ -18,19 +30,21 @@ export function App() {
 	}, []);
 
 	if (user === undefined || !config) return <div className="boot" />;
-	if (!user) return (
-		<>
-			<Login />
-			{config.demo && <DemoLauncher onSignIn={loadMe} />}
-			<Toasts />
-		</>
-	);
-	if (!user.nameSet) return (
-		<>
-			<NameGate user={user} onDone={loadMe} />
-			<Toasts />
-		</>
-	);
+	if (!user)
+		return (
+			<>
+				<Login />
+				{config.demo && <DemoLauncher onSignIn={loadMe} />}
+				<Toasts />
+			</>
+		);
+	if (!user.nameSet)
+		return (
+			<>
+				<NameGate user={user} onDone={loadMe} />
+				<Toasts />
+			</>
+		);
 
 	return (
 		<>
@@ -52,7 +66,8 @@ function route(path: string, user: User, config: Config, reloadUser: () => void)
 		if (path === "/tech/queue") return <Queue />;
 		if (path === "/tech/filament") return <Filament />;
 		if (path === "/tech/usage") return <Usage />;
-		if (path === "/settings") return <TechSettings user={user} config={config} onUserChange={reloadUser} />;
+		if (path === "/settings")
+			return <TechSettings user={user} config={config} onUserChange={reloadUser} />;
 		if (path === "/prints") return <MyPrints user={user} demo={config.demo} />;
 	} else if (path === "/" || path === "/prints") {
 		return <MyPrints user={user} demo={config.demo} />;
@@ -129,7 +144,8 @@ function NameGate({ user, onDone }: { user: User; onDone: () => void }) {
 				</div>
 				<h2>What's your name?</h2>
 				<p className="muted">
-					We'll show it to the lab technician when you submit a print, and it appears at the top right. You're signed in as {user.email}.
+					We'll show it to the lab technician when you submit a print, and it appears at the top
+					right. You're signed in as {user.email}.
 				</p>
 				<form
 					onSubmit={async (e) => {
@@ -149,7 +165,15 @@ function NameGate({ user, onDone }: { user: User; onDone: () => void }) {
 				>
 					<label className="field">
 						<span>Your name</span>
-						<input value={name} required maxLength={60} autoFocus autoComplete="name" onChange={(e) => setName(e.target.value)} placeholder="e.g. Aisyah Tan" />
+						<input
+							value={name}
+							required
+							maxLength={60}
+							autoFocus
+							autoComplete="name"
+							onChange={(e) => setName(e.target.value)}
+							placeholder="e.g. Aisyah Tan"
+						/>
 					</label>
 					<button className="btn btn-primary wide" type="submit">
 						Continue
@@ -161,18 +185,38 @@ function NameGate({ user, onDone }: { user: User; onDone: () => void }) {
 	);
 }
 
-function Nav({ user, path, onLogout, onUserChange }: { user: User; path: string; onLogout: () => void; onUserChange: () => void }) {
+function Nav({
+	user,
+	path,
+	onLogout,
+	onUserChange,
+}: {
+	user: User;
+	path: string;
+	onLogout: () => void;
+	onUserChange: () => void;
+}) {
 	const tech = user.role === "technician";
-	const pending = usePoll<{ jobs: unknown[] }>(tech ? "/jobs?scope=all&status=pending_approval" : null, 8000);
+	const pending = usePoll<{ jobs: unknown[] }>(
+		tech ? "/jobs?scope=all&status=pending_approval" : null,
+		8000,
+	);
 	const [editingName, setEditingName] = useState(false);
 	const navRef = useRef<HTMLElement>(null);
 	// On phones the tabs scroll sideways: keep the current one in view.
 	useEffect(() => {
-		navRef.current?.querySelector<HTMLElement>("a.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+		navRef.current
+			?.querySelector<HTMLElement>("a.active")
+			?.scrollIntoView({ block: "nearest", inline: "nearest" });
 	}, [path]);
 	const items = tech
 		? [
-				{ to: "/tech/approvals", label: "Approvals", match: ["/", "/tech/approvals"], count: pending.data?.jobs.length },
+				{
+					to: "/tech/approvals",
+					label: "Approvals",
+					match: ["/", "/tech/approvals"],
+					count: pending.data?.jobs.length,
+				},
 				{ to: "/tech/printers", label: "Printers", match: ["/tech/printers"] },
 				{ to: "/tech/queue", label: "Queue", match: ["/tech/queue"] },
 				{ to: "/tech/filament", label: "Filament", match: ["/tech/filament"] },
@@ -208,8 +252,14 @@ function Nav({ user, path, onLogout, onUserChange }: { user: User; path: string;
 							}}
 						/>
 					) : (
-						<button className="who-name" title="Edit your name" onClick={() => setEditingName(true)}>
-							<span className="avatar" aria-hidden="true">{initials(user.name)}</span>
+						<button
+							className="who-name"
+							title="Edit your name"
+							onClick={() => setEditingName(true)}
+						>
+							<span className="avatar" aria-hidden="true">
+								{initials(user.name)}
+							</span>
 							<span className="who-text">
 								<span className="who-full">{user.name}</span>
 								<span className="who-role">{tech ? "Lab technician" : "Student"}</span>
@@ -237,7 +287,11 @@ function Login() {
 	const [email, setEmail] = useState("");
 	const [sent, setSent] = useState(false);
 	const [devLink, setDevLink] = useState<string | null>(null);
-	const [error, setError] = useState<string | null>(new URLSearchParams(location.search).get("error") === "expired" ? "That sign-in link has expired or was already used. Get a new one." : null);
+	const [error, setError] = useState<string | null>(
+		new URLSearchParams(location.search).get("error") === "expired"
+			? "That sign-in link has expired or was already used. Get a new one."
+			: null,
+	);
 
 	return (
 		<div className="login">
@@ -246,7 +300,9 @@ function Login() {
 					<BrandMark size={28} />
 					{APP_NAME}
 				</div>
-				<p className="muted">Submit 3D prints, see when it's your turn, and collect them when they're done.</p>
+				<p className="muted">
+					Submit 3D prints, see when it's your turn, and collect them when they're done.
+				</p>
 				{sent ? (
 					<div className="sent">
 						<h2>Check your email</h2>
@@ -265,7 +321,9 @@ function Login() {
 						onSubmit={async (e) => {
 							e.preventDefault();
 							setError(null);
-							if (!/^[^@\s]+@(student\.monash\.edu|monash\.edu)$/.test(email.trim().toLowerCase())) {
+							if (
+								!/^[^@\s]+@(student\.monash\.edu|monash\.edu)$/.test(email.trim().toLowerCase())
+							) {
 								setError("Sign in with your @student.monash.edu or @monash.edu email address.");
 								return;
 							}
@@ -280,7 +338,14 @@ function Login() {
 					>
 						<label className="field">
 							<span>Email</span>
-							<input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@student.monash.edu" />
+							<input
+								type="email"
+								required
+								autoComplete="email"
+								value={email}
+								onChange={(e) => setEmail(e.target.value)}
+								placeholder="you@student.monash.edu"
+							/>
 						</label>
 						<button className="btn btn-primary wide" type="submit">
 							Email me a sign-in link
@@ -333,7 +398,9 @@ function DemoLauncher({ onSignIn }: { onSignIn: () => void }) {
 			{open && (
 				<div className="demo-panel card" id="demo-panel" role="dialog" aria-label="Try the demo">
 					<h2>Try the demo</h2>
-					<p className="muted small">Sign in as a sample user. The printers here are simulated and run 60× faster.</p>
+					<p className="muted small">
+						Sign in as a sample user. The printers here are simulated and run 60× faster.
+					</p>
 					<div className="demo-panel-users">
 						{DEMO_USERS.map((d) => (
 							<ActionButton key={d.as} kind="secondary" onClick={signInAs(d.as)}>
@@ -351,7 +418,13 @@ function DemoLauncher({ onSignIn }: { onSignIn: () => void }) {
 				onClick={() => setOpen((o) => !o)}
 			>
 				<svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-					<path d="M9 3h6M10 3v6.2L4.6 18.4A1.7 1.7 0 0 0 6.1 21h11.8a1.7 1.7 0 0 0 1.5-2.6L14 9.2V3" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+					<path
+						d="M9 3h6M10 3v6.2L4.6 18.4A1.7 1.7 0 0 0 6.1 21h11.8a1.7 1.7 0 0 0 1.5-2.6L14 9.2V3"
+						stroke="currentColor"
+						strokeWidth="1.8"
+						strokeLinecap="round"
+						strokeLinejoin="round"
+					/>
 					<path d="M7.2 15h9.6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
 				</svg>
 				<span>Demo</span>

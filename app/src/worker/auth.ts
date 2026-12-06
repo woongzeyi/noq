@@ -16,7 +16,14 @@ export const DEMO_USERS = {
 } as const;
 
 export function toUser(u: UserRow): User {
-	return { id: u.id, email: u.email, name: u.name, role: u.role, telegramLinked: !!u.telegram_chat_id, nameSet: !!u.name_set };
+	return {
+		id: u.id,
+		email: u.email,
+		name: u.name,
+		role: u.role,
+		telegramLinked: !!u.telegram_chat_id,
+		nameSet: !!u.name_set,
+	};
 }
 
 export function isDemo(env: Env): boolean {
@@ -62,7 +69,9 @@ function technicianEmails(env: Env): string[] {
 
 export async function findOrCreateUser(env: Env, email: string, name?: string): Promise<UserRow> {
 	email = email.trim().toLowerCase();
-	const existing = await env.DB.prepare(`SELECT * FROM users WHERE email = ?`).bind(email).first<UserRow>();
+	const existing = await env.DB.prepare(`SELECT * FROM users WHERE email = ?`)
+		.bind(email)
+		.first<UserRow>();
 	const role = roleForEmail(env, email);
 	if (existing) {
 		// Keep the row's role in step with the rules above (e.g. an old technician row
@@ -76,7 +85,12 @@ export async function findOrCreateUser(env: Env, email: string, name?: string): 
 	const user: UserRow = {
 		id: newId("usr_"),
 		email,
-		name: name || email.split("@")[0]!.replace(/[._-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+		name:
+			name ||
+			email
+				.split("@")[0]!
+				.replace(/[._-]+/g, " ")
+				.replace(/\b\w/g, (c) => c.toUpperCase()),
 		role,
 		telegram_chat_id: null,
 		created_at: now(),
@@ -126,7 +140,10 @@ export async function startSession(c: Context<AppEnv>, userId: string): Promise<
 
 export async function endSession(c: Context<AppEnv>): Promise<void> {
 	const sid = getCookie(c, SESSION_COOKIE);
-	if (sid) await c.env.DB.prepare(`DELETE FROM sessions WHERE id_hash = ?`).bind(await sha256(sid)).run();
+	if (sid)
+		await c.env.DB.prepare(`DELETE FROM sessions WHERE id_hash = ?`)
+			.bind(await sha256(sid))
+			.run();
 	deleteCookie(c, SESSION_COOKIE, { path: "/" });
 }
 

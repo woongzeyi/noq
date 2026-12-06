@@ -70,12 +70,20 @@ jobs.post("/upload", async (c) => {
 	const id = newId("job_");
 	const fileKey = `jobs/${id}/${file.name.replace(/[^\w.-]+/g, "_")}`;
 	const previewKey = parsed.preview ? `jobs/${id}/preview.png` : null;
-	await c.env.FILES.put(fileKey, bytes, { httpMetadata: { contentType: "application/vnd.ms-package.3dmanufacturing-3dmodel+xml" } });
-	if (previewKey) await c.env.FILES.put(previewKey, parsed.preview!, { httpMetadata: { contentType: "image/png" } });
+	await c.env.FILES.put(fileKey, bytes, {
+		httpMetadata: { contentType: "application/vnd.ms-package.3dmanufacturing-3dmodel+xml" },
+	});
+	if (previewKey)
+		await c.env.FILES.put(previewKey, parsed.preview!, {
+			httpMetadata: { contentType: "image/png" },
+		});
 
 	const ai = await prePrintCheck(c.env, parsed, file.name);
 	const t = now();
-	const title = (parsed.objectNames[0] || file.name.replace(/\.gcode\.3mf$|\.3mf$/i, "")).slice(0, 80);
+	const title = (parsed.objectNames[0] || file.name.replace(/\.gcode\.3mf$|\.3mf$/i, "")).slice(
+		0,
+		80,
+	);
 	// The count check is part of the INSERT so two concurrent uploads can't both pass the
 	// earlier friendly check and exceed the limit.
 	const inserted = await c.env.DB.prepare(
@@ -107,14 +115,22 @@ jobs.post("/upload", async (c) => {
 			draftsSince,
 		)
 		.run();
-	if (!inserted.meta.changes) return c.json({ error: `The per-student limit is ${settings.maxQueuedPerUser} uploads/waits. Finish or withdraw one first.` }, 429);
+	if (!inserted.meta.changes)
+		return c.json(
+			{
+				error: `The per-student limit is ${settings.maxQueuedPerUser} uploads/waits. Finish or withdraw one first.`,
+			},
+			429,
+		);
 	return c.json({ job: jobFromRow((await getJob(c.env.DB, id))!) });
 });
 
 /** Submit a draft for approval. */
 jobs.post("/:id/submit", async (c) => {
 	const user = c.get("user")!;
-	const body = await c.req.json<{ title?: string; note?: string }>().catch(() => ({}) as { title?: string; note?: string });
+	const body = await c.req
+		.json<{ title?: string; note?: string }>()
+		.catch(() => ({}) as { title?: string; note?: string });
 	const job = await getJob(c.env.DB, c.req.param("id"));
 	if (!job || job.user_id !== user.id) return c.json({ error: "Not found." }, 404);
 	if (job.status !== "draft") return c.json({ error: "Already submitted." }, 409);
@@ -159,7 +175,9 @@ jobs.post("/:id/submit", async (c) => {
 		const now2 = await getJob(c.env.DB, job.id);
 		if (now2 && now2.status !== "draft") return c.json({ error: "Already submitted." }, 409);
 		return c.json(
-			{ error: `You already have ${settings.maxQueuedPerUser} prints waiting; submit this one after one of them starts.` },
+			{
+				error: `You already have ${settings.maxQueuedPerUser} prints waiting; submit this one after one of them starts.`,
+			},
 			429,
 		);
 	}
@@ -176,12 +194,21 @@ jobs.get("/", async (c) => {
 	if (user.role === "technician" && scope === "all") {
 		const status = c.req.query("status");
 		const q = status
-			? c.env.DB.prepare(`${JOB_SELECT} WHERE j.status IN (${status.split(",").map(() => "?").join(",")}) ORDER BY j.priority DESC, j.queue_pos ASC, j.updated_at DESC LIMIT 200`).bind(...status.split(","))
-			: c.env.DB.prepare(`${JOB_SELECT} WHERE j.status != 'draft' ORDER BY j.updated_at DESC LIMIT 200`);
+			? c.env.DB.prepare(
+					`${JOB_SELECT} WHERE j.status IN (${status
+						.split(",")
+						.map(() => "?")
+						.join(",")}) ORDER BY j.priority DESC, j.queue_pos ASC, j.updated_at DESC LIMIT 200`,
+				).bind(...status.split(","))
+			: c.env.DB.prepare(
+					`${JOB_SELECT} WHERE j.status != 'draft' ORDER BY j.updated_at DESC LIMIT 200`,
+				);
 		rows = (await q.all<JobJoinRow>()).results;
 	} else {
 		rows = (
-			await c.env.DB.prepare(`${JOB_SELECT} WHERE j.user_id = ? AND j.status != 'draft' ORDER BY j.created_at DESC LIMIT 100`)
+			await c.env.DB.prepare(
+				`${JOB_SELECT} WHERE j.user_id = ? AND j.status != 'draft' ORDER BY j.created_at DESC LIMIT 100`,
+			)
 				.bind(user.id)
 				.all<JobJoinRow>()
 		).results;
@@ -194,7 +221,8 @@ jobs.get("/:id", async (c) => {
 	const user = c.get("user")!;
 	await tick(ctxOf(c));
 	const job = await getJob(c.env.DB, c.req.param("id"));
-	if (!job || (job.user_id !== user.id && user.role !== "technician")) return c.json({ error: "Not found." }, 404);
+	if (!job || (job.user_id !== user.id && user.role !== "technician"))
+		return c.json({ error: "Not found." }, 404);
 	const pos = await queuePositions(c.env.DB);
 	const { results: events } = await c.env.DB.prepare(
 		`SELECT id, type, message, created_at AS createdAt FROM events WHERE job_id = ? ORDER BY created_at ASC`,
@@ -208,18 +236,22 @@ jobs.get("/:id", async (c) => {
 jobs.get("/:id/preview", async (c) => {
 	const user = c.get("user")!;
 	const job = await getJob(c.env.DB, c.req.param("id"));
-	if (!job || (job.user_id !== user.id && user.role !== "technician")) return c.json({ error: "Not found." }, 404);
+	if (!job || (job.user_id !== user.id && user.role !== "technician"))
+		return c.json({ error: "Not found." }, 404);
 	if (!job.preview_key) return c.json({ error: "No preview." }, 404);
 	const obj = await c.env.FILES.get(job.preview_key);
 	if (!obj) return c.json({ error: "No preview." }, 404);
-	return new Response(obj.body, { headers: { "content-type": "image/png", "cache-control": "private, max-age=86400" } });
+	return new Response(obj.body, {
+		headers: { "content-type": "image/png", "cache-control": "private, max-age=86400" },
+	});
 });
 
 /** Original .3mf. Technicians always; owners for their own file (e.g. student self-print). */
 jobs.get("/:id/file", async (c) => {
 	const user = c.get("user")!;
 	const job = await getJob(c.env.DB, c.req.param("id"));
-	if (!job || (job.user_id !== user.id && user.role !== "technician")) return c.json({ error: "Not found." }, 404);
+	if (!job || (job.user_id !== user.id && user.role !== "technician"))
+		return c.json({ error: "Not found." }, 404);
 	const obj = await c.env.FILES.get(job.file_key);
 	if (!obj) return c.json({ error: "File missing." }, 404);
 	return new Response(obj.body, {
@@ -232,7 +264,13 @@ jobs.get("/:id/file", async (c) => {
 
 // ---------------------------------------------------------------- technician decisions
 
-export async function approveJob(c: { env: Env }, ctx: ReturnType<typeof ctxOf>, jobId: string, techId: string, techName: string) {
+export async function approveJob(
+	c: { env: Env },
+	ctx: ReturnType<typeof ctxOf>,
+	jobId: string,
+	techId: string,
+	techName: string,
+) {
 	const t = now();
 	const res = await c.env.DB.prepare(
 		`UPDATE jobs SET status = 'queued', approved_by = ?, updated_at = ? WHERE id = ? AND status = 'pending_approval'`,
@@ -247,7 +285,13 @@ export async function approveJob(c: { env: Env }, ctx: ReturnType<typeof ctxOf>,
 	return true;
 }
 
-export async function rejectJob(c: { env: Env }, ctx: ReturnType<typeof ctxOf>, jobId: string, techName: string, reason: string) {
+export async function rejectJob(
+	c: { env: Env },
+	ctx: ReturnType<typeof ctxOf>,
+	jobId: string,
+	techName: string,
+	reason: string,
+) {
 	const t = now();
 	const res = await c.env.DB.prepare(
 		`UPDATE jobs SET status = 'rejected', reject_reason = ?, rejected_by = ?, updated_at = ? WHERE id = ? AND status = 'pending_approval'`,
@@ -255,9 +299,13 @@ export async function rejectJob(c: { env: Env }, ctx: ReturnType<typeof ctxOf>, 
 		.bind(reason || null, techName, t, jobId)
 		.run();
 	if (!res.meta.changes) return false;
-	await eventStmt(c.env.DB, "rejected", `Rejected by ${techName}${reason ? `: ${reason}` : "."}`, { jobId }).run();
+	await eventStmt(c.env.DB, "rejected", `Rejected by ${techName}${reason ? `: ${reason}` : "."}`, {
+		jobId,
+	}).run();
 	ctx.bg(notifyStudent(c.env, jobId, "rejected", ctx.appUrl));
-	ctx.bg(closeApprovalMessages(c.env, jobId, `Rejected by ${techName}${reason ? `: ${reason}` : ""}`));
+	ctx.bg(
+		closeApprovalMessages(c.env, jobId, `Rejected by ${techName}${reason ? `: ${reason}` : ""}`),
+	);
 	return true;
 }
 
@@ -280,8 +328,16 @@ jobs.post("/:id/priority", requireTech, async (c) => {
 	const id = c.req.param("id");
 	const db = c.env.DB;
 	const { results } = await db
-		.prepare(`SELECT id, priority, queue_pos, previous_priority, previous_queue_pos FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`)
-		.all<{ id: string; priority: number; queue_pos: number; previous_priority: number | null; previous_queue_pos: number | null }>();
+		.prepare(
+			`SELECT id, priority, queue_pos, previous_priority, previous_queue_pos FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`,
+		)
+		.all<{
+			id: string;
+			priority: number;
+			queue_pos: number;
+			previous_priority: number | null;
+			previous_queue_pos: number | null;
+		}>();
 	const i = results.findIndex((r) => r.id === id);
 	if (i < 0) return c.json({ error: "Only queued jobs can be moved." }, 409);
 	const me = results[i]!;
@@ -312,14 +368,23 @@ jobs.post("/:id/priority", requireTech, async (c) => {
 			.bind(id)
 			.run();
 	} else if (action === "normal") {
-		await db.prepare(`UPDATE jobs SET priority = 0, previous_priority = NULL, previous_queue_pos = NULL WHERE id = ?`).bind(id).run();
+		await db
+			.prepare(
+				`UPDATE jobs SET priority = 0, previous_priority = NULL, previous_queue_pos = NULL WHERE id = ?`,
+			)
+			.bind(id)
+			.run();
 	} else {
 		const other = results[action === "up" ? i - 1 : i + 1];
 		if (other) {
 			// Swap places (priority and position) with the neighbour.
 			await db.batch([
-				db.prepare(`UPDATE jobs SET priority = ?, queue_pos = ? WHERE id = ?`).bind(other.priority, other.queue_pos, me.id),
-				db.prepare(`UPDATE jobs SET priority = ?, queue_pos = ? WHERE id = ?`).bind(me.priority, me.queue_pos, other.id),
+				db
+					.prepare(`UPDATE jobs SET priority = ?, queue_pos = ? WHERE id = ?`)
+					.bind(other.priority, other.queue_pos, me.id),
+				db
+					.prepare(`UPDATE jobs SET priority = ?, queue_pos = ? WHERE id = ?`)
+					.bind(me.priority, me.queue_pos, other.id),
 			]);
 		}
 	}
@@ -351,7 +416,11 @@ jobs.post("/:id/started", async (c) => {
 jobs.post("/:id/done", async (c) => {
 	const { job, isOwner, isTech } = await loadForAction(c);
 	if (!job) return c.json({ error: "Not found." }, 404);
-	if (!(isTech || (isOwner && job.printer_mode === "student_self")) || job.printer_mode === "auto" || job.printer_mode === "simulated")
+	if (
+		!(isTech || (isOwner && job.printer_mode === "student_self")) ||
+		job.printer_mode === "auto" ||
+		job.printer_mode === "simulated"
+	)
 		return c.json({ error: "Only the printer reports this." }, 403);
 	const ok = await finishJob(ctxOf(c), job.id, "done", 1);
 	await tick(ctxOf(c));
@@ -366,7 +435,8 @@ jobs.post("/:id/failed", async (c) => {
 		.json<{ progress?: number; reason?: string }>()
 		.catch(() => ({ progress: undefined, reason: undefined }));
 	const manual = job.printer_mode === "tech_manual" || job.printer_mode === "student_self";
-	if (!(isTech || (isOwner && job.printer_mode === "student_self"))) return c.json({ error: "Not allowed." }, 403);
+	if (!(isTech || (isOwner && job.printer_mode === "student_self")))
+		return c.json({ error: "Not allowed." }, 403);
 	const ctx = ctxOf(c);
 	if (!manual) {
 		await requestStop(ctx, job.id, (reason || "Stopped by technician").slice(0, 200));
@@ -381,7 +451,8 @@ jobs.post("/:id/failed", async (c) => {
 jobs.post("/:id/collect", async (c) => {
 	const { user, job, isOwner, isTech } = await loadForAction(c);
 	if (!job) return c.json({ error: "Not found." }, 404);
-	if (!isOwner && !isTech) return c.json({ error: "Only the owner or a lab technician can collect this print." }, 403);
+	if (!isOwner && !isTech)
+		return c.json({ error: "Only the owner or a lab technician can collect this print." }, 403);
 	const ok = await clearBed(ctxOf(c), job.id, user.id);
 	return ok ? c.json({ ok }) : c.json({ error: "Nothing to collect." }, 409);
 });
@@ -390,10 +461,21 @@ jobs.post("/:id/requeue", async (c) => {
 	const { job, isOwner, isTech } = await loadForAction(c);
 	if (!job || (!isOwner && !isTech)) return c.json({ error: "Not found." }, 404);
 	const r = await requeue(ctxOf(c), job.id);
-	if (r === "plate") return c.json({ error: "Clear the failed print off the plate first, then try again." }, 409);
+	if (r === "plate")
+		return c.json({ error: "Clear the failed print off the plate first, then try again." }, 409);
 	if (r === "limit")
-		return c.json({ error: `The per-student limit is ${await getSettings(c.env.DB).then((s) => s.maxQueuedPerUser)} waiting prints; wait for one to start before printing this again.` }, 429);
-	return r === "ok" ? c.json({ ok: true }) : c.json({ error: "Only approved prints that failed or were cancelled can be re-queued." }, 409);
+		return c.json(
+			{
+				error: `The per-student limit is ${await getSettings(c.env.DB).then((s) => s.maxQueuedPerUser)} waiting prints; wait for one to start before printing this again.`,
+			},
+			429,
+		);
+	return r === "ok"
+		? c.json({ ok: true })
+		: c.json(
+				{ error: "Only approved prints that failed or were cancelled can be re-queued." },
+				409,
+			);
 });
 
 /** Owner withdraws a job that hasn't started, or declines a self-print slot. */
@@ -401,29 +483,38 @@ jobs.post("/:id/cancel", async (c) => {
 	const { job, isOwner, isTech } = await loadForAction(c);
 	if (!job || (!isOwner && !isTech)) return c.json({ error: "Not found." }, 404);
 	if (job.status === "printing") {
-		if (!isTech) return c.json({ error: "Ask a lab technician to stop a print that's running." }, 403);
+		if (!isTech)
+			return c.json({ error: "Ask a lab technician to stop a print that's running." }, 403);
 		await requestStop(ctxOf(c), job.id, "Stopped by technician");
 		return c.json({ ok: true });
 	}
-	const ok = await finishJob(ctxOf(c), job.id, "cancelled", 0, isOwner ? "Withdrawn by owner" : "Cancelled by technician");
+	const ok = await finishJob(
+		ctxOf(c),
+		job.id,
+		"cancelled",
+		0,
+		isOwner ? "Withdrawn by owner" : "Cancelled by technician",
+	);
 	return ok ? c.json({ ok }) : c.json({ error: "This print can't be cancelled now." }, 409);
 });
 
 /** Student self-print: give the offered slot back and wait for the next one. */
 jobs.post("/:id/decline-slot", async (c) => {
 	const { job, isOwner } = await loadForAction(c);
-	if (!job || !isOwner || job.status !== "slot_offered") return c.json({ error: "No slot to decline." }, 409);
+	if (!job || !isOwner || job.status !== "slot_offered")
+		return c.json({ error: "No slot to decline." }, 409);
 	const t = now();
 	await c.env.DB.batch([
 		c.env.DB.prepare(
 			`UPDATE jobs SET status = 'queued', printer_id = NULL, spool_id = NULL, slot_expires_at = NULL, queue_pos = ?, updated_at = ?
 			 WHERE id = ? AND status = 'slot_offered'`,
 		).bind(t, t, job.id),
-		c.env.DB.prepare(`UPDATE printers SET status = 'idle', current_job_id = NULL WHERE id = ? AND current_job_id = ?`).bind(
-			job.printer_id,
-			job.id,
-		),
-		eventStmt(c.env.DB, "slot_declined", "Slot declined; moved to the back of the queue.", { jobId: job.id }),
+		c.env.DB.prepare(
+			`UPDATE printers SET status = 'idle', current_job_id = NULL WHERE id = ? AND current_job_id = ?`,
+		).bind(job.printer_id, job.id),
+		eventStmt(c.env.DB, "slot_declined", "Slot declined; moved to the back of the queue.", {
+			jobId: job.id,
+		}),
 	]);
 	await tick(ctxOf(c));
 	return c.json({ ok: true });

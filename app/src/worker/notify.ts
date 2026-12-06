@@ -4,7 +4,10 @@
 import { fmtDuration, getJob, safeJson, technicians, type JobJoinRow } from "./db.ts";
 
 const esc = (s: string) =>
-	s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+	s.replace(
+		/[&<>"']/g,
+		(c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!,
+	);
 
 async function previewBytes(env: Env, job: JobJoinRow): Promise<Uint8Array | null> {
 	if (!job.preview_key) return null;
@@ -34,7 +37,8 @@ export function emailConfigured(env: Env): boolean {
 
 function base64(bytes: Uint8Array): string {
 	let s = "";
-	for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+	for (let i = 0; i < bytes.length; i += 0x8000)
+		s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
 	return btoa(s);
 }
 
@@ -48,7 +52,12 @@ ${msg.preview ? `<tr><td style="padding-bottom:16px"><img src="cid:plate-preview
 ${msg.lines.map((l) => `<tr><td style="font-size:15px;line-height:1.5;padding-bottom:8px">${esc(l)}</td></tr>`).join("")}
 ${msg.button ? `<tr><td style="padding-top:12px"><a href="${esc(msg.button.url)}" style="display:inline-block;background:#18181b;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:15px">${esc(msg.button.label)}</a></td></tr>` : ""}
 </table></td></tr></table></body></html>`;
-	const text = [msg.heading, "", ...msg.lines, msg.button ? `\n${msg.button.label}: ${msg.button.url}` : ""].join("\n");
+	const text = [
+		msg.heading,
+		"",
+		...msg.lines,
+		msg.button ? `\n${msg.button.label}: ${msg.button.url}` : "",
+	].join("\n");
 
 	if (!emailConfigured(env)) {
 		console.log(`[email not configured] to=${msg.to} subject=${msg.subject}\n${text}`);
@@ -61,14 +70,26 @@ ${msg.button ? `<tr><td style="padding-top:12px"><a href="${esc(msg.button.url)}
 		return false;
 	}
 	const preview = msg.preview
-		? { content: base64(msg.preview), filename: "plate-preview.png", content_type: "image/png", content_id: "plate-preview" }
+		? {
+				content: base64(msg.preview),
+				filename: "plate-preview.png",
+				content_type: "image/png",
+				content_id: "plate-preview",
+			}
 		: null;
 	// Both embed the preview as an inline attachment (cid:plate-preview), so it shows even when remote images are blocked.
 	const request = env.RESEND_API_KEY
 		? {
 				url: "https://api.resend.com/emails",
 				key: env.RESEND_API_KEY,
-				body: { from: `Makerspace Printing <${env.EMAIL_FROM}>`, to: [msg.to], subject: msg.subject, html, text, attachments: preview ? [preview] : undefined },
+				body: {
+					from: `Makerspace Printing <${env.EMAIL_FROM}>`,
+					to: [msg.to],
+					subject: msg.subject,
+					html,
+					text,
+					attachments: preview ? [preview] : undefined,
+				},
 			}
 		: {
 				url: `https://api.agentmail.to/v0/inboxes/${encodeURIComponent(env.EMAIL_FROM)}/messages/send`,
@@ -105,7 +126,11 @@ export function telegramConfigured(env: Env): boolean {
 	return !!env.TELEGRAM_BOT_TOKEN;
 }
 
-export async function telegram(env: Env, method: string, body: Record<string, unknown> | FormData): Promise<any> {
+export async function telegram(
+	env: Env,
+	method: string,
+	body: Record<string, unknown> | FormData,
+): Promise<any> {
 	if (!telegramConfigured(env)) return null;
 	const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
 		method: "POST",
@@ -113,7 +138,11 @@ export async function telegram(env: Env, method: string, body: Record<string, un
 			? { body }
 			: { body: JSON.stringify(body), headers: { "content-type": "application/json" } }),
 	});
-	const data = (await res.json().catch(() => null)) as { ok: boolean; result?: unknown; description?: string } | null;
+	const data = (await res.json().catch(() => null)) as {
+		ok: boolean;
+		result?: unknown;
+		description?: string;
+	} | null;
 	if (!data?.ok) console.error(`telegram ${method} failed`, data?.description);
 	return data?.result ?? null;
 }
@@ -159,20 +188,30 @@ function jobCaption(job: JobJoinRow, headline: string): string {
 }
 
 /** Approval request to every technician with Telegram linked. */
-export async function notifyApprovalRequest(env: Env, jobId: string, appUrl: string): Promise<void> {
+export async function notifyApprovalRequest(
+	env: Env,
+	jobId: string,
+	appUrl: string,
+): Promise<void> {
 	const job = await getJob(env.DB, jobId);
 	if (!job || !telegramConfigured(env)) return;
 	const photo = await previewBytes(env, job);
 	const sent: { chatId: string; messageId: number }[] = [];
 	for (const t of await technicians(env.DB)) {
 		if (!t.telegram_chat_id) continue;
-		const msg = await sendPhotoMessage(env, t.telegram_chat_id, jobCaption(job, "New print to approve"), photo, [
+		const msg = await sendPhotoMessage(
+			env,
+			t.telegram_chat_id,
+			jobCaption(job, "New print to approve"),
+			photo,
 			[
-				{ text: "✅ Approve", callback_data: `approve:${job.id}` },
-				{ text: "❌ Reject", callback_data: `reject:${job.id}` },
+				[
+					{ text: "✅ Approve", callback_data: `approve:${job.id}` },
+					{ text: "❌ Reject", callback_data: `reject:${job.id}` },
+				],
+				[{ text: "Open in web app", url: `${appUrl}/tech/approvals` }],
 			],
-			[{ text: "Open in web app", url: `${appUrl}/tech/approvals` }],
-		]);
+		);
 		if (msg) sent.push({ chatId: t.telegram_chat_id, messageId: msg.message_id });
 	}
 	await env.DB.prepare(`UPDATE jobs SET telegram_messages = ? WHERE id = ?`)
@@ -181,7 +220,11 @@ export async function notifyApprovalRequest(env: Env, jobId: string, appUrl: str
 }
 
 /** Replaces the buttons on earlier approval messages once someone has decided. */
-export async function closeApprovalMessages(env: Env, jobId: string, outcome: string): Promise<void> {
+export async function closeApprovalMessages(
+	env: Env,
+	jobId: string,
+	outcome: string,
+): Promise<void> {
 	const job = await getJob(env.DB, jobId);
 	if (!job || !telegramConfigured(env)) return;
 	const sent = safeJson<{ chatId: string; messageId: number }[]>(job.telegram_messages, []);
@@ -207,11 +250,18 @@ export async function closeApprovalMessages(env: Env, jobId: string, outcome: st
 }
 
 /** Any other technician alert (failure, manual print to start, low filament). */
-export async function notifyTechnicians(env: Env, headline: string, jobId?: string, extra?: string): Promise<void> {
+export async function notifyTechnicians(
+	env: Env,
+	headline: string,
+	jobId?: string,
+	extra?: string,
+): Promise<void> {
 	if (!telegramConfigured(env)) return;
 	const job = jobId ? await getJob(env.DB, jobId) : null;
 	const photo = job ? await previewBytes(env, job) : null;
-	const caption = (job ? jobCaption(job, headline) : `<b>${esc(headline)}</b>`) + (extra ? `\n\n${esc(extra)}` : "");
+	const caption =
+		(job ? jobCaption(job, headline) : `<b>${esc(headline)}</b>`) +
+		(extra ? `\n\n${esc(extra)}` : "");
 	for (const t of await technicians(env.DB)) {
 		if (t.telegram_chat_id) await sendPhotoMessage(env, t.telegram_chat_id, caption, photo);
 	}
@@ -228,7 +278,12 @@ export type StudentNotice =
 	| "failed"
 	| "slot_expired";
 
-export async function notifyStudent(env: Env, jobId: string, kind: StudentNotice, appUrl: string): Promise<void> {
+export async function notifyStudent(
+	env: Env,
+	jobId: string,
+	kind: StudentNotice,
+	appUrl: string,
+): Promise<void> {
 	const job = await getJob(env.DB, jobId);
 	if (!job) return;
 	const preview = await previewBytes(env, job);
@@ -251,7 +306,9 @@ export async function notifyStudent(env: Env, jobId: string, kind: StudentNotice
 		printing: {
 			subject: `Printing: ${job.title}`,
 			heading: "Your print has started",
-			lines: [`"${job.title}" is printing${where}. Estimated time: ${fmtDuration(job.est_seconds)}.`],
+			lines: [
+				`"${job.title}" is printing${where}. Estimated time: ${fmtDuration(job.est_seconds)}.`,
+			],
 		},
 		slot_offered: {
 			subject: `Your turn: ${job.title}`,
@@ -283,7 +340,9 @@ export async function notifyStudent(env: Env, jobId: string, kind: StudentNotice
 		slot_expired: {
 			subject: `Slot missed: ${job.title}`,
 			heading: "Your print slot expired",
-			lines: [`You didn't start "${job.title}" in time, so it's back in the queue. We'll offer you the next free printer.`],
+			lines: [
+				`You didn't start "${job.title}" in time, so it's back in the queue. We'll offer you the next free printer.`,
+			],
 		},
 	};
 	const c = copy[kind];

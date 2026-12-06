@@ -11,6 +11,12 @@
 		"test": "vp test",
 		"typecheck": "cf workers types && vp check --no-fmt --no-lint"
 	},
+	"dependencies": {
+		"fflate": "^0.8.3",
+		"hono": "^4.13.23",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1"
+	},
 	"devDependencies": {
 		"@cloudflare/vite-plugin": "^2.0.0-rc.0",
 		"@cloudflare/vitest-plugin": "^1.8.3",
@@ -33,11 +39,5 @@
 	"allowScripts": {
 		"workerd": true,
 		"esbuild": true
-	},
-	"dependencies": {
-		"fflate": "^0.8.3",
-		"hono": "^4.13.23",
-		"react": "^19.3.1",
-		"react-dom": "^19.3.1"
 	}
 }
