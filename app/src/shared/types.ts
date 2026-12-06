@@ -13,7 +13,7 @@ export interface User {
 }
 
 /** How a printer gets its jobs started. See docs/PROJECT.md section 5.3. */
-export type PrinterMode = "auto" | "tech_manual" | "student_self" | "simulated";
+export type PrinterMode = "auto" | "tech_manual" | "student_self" | "simulated" | "collection_test";
 
 export type PrinterStatus =
 	| "idle" // free; can take a job if the bed is clear
