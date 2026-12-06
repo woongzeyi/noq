@@ -9,7 +9,18 @@ import {
 	notifyStudent,
 	sendEmail,
 } from "../src/worker/notify.ts";
-import { PNG, A1_WHITE, client, login, loginByEmail, resetDemo, submitJob } from "./helpers.ts";
+import {
+	PNG,
+	A1_WHITE,
+	client,
+	fastForward,
+	getJob,
+	login,
+	loginByEmail,
+	resetDemo,
+	submitJob,
+} from "./helpers.ts";
+import { SELF } from "cloudflare:test";
 import { outbound, responders } from "./setup.ts";
 
 const msg = {
@@ -105,6 +116,79 @@ describe("sendEmail", () => {
 describe("student and technician notifications", () => {
 	beforeEach(async () => {
 		await resetDemo(await login("technician"));
+	});
+
+	it("sends every email and Telegram message along a whole print, from upload to pickup", async () => {
+		const settle = () => new Promise((r) => setTimeout(r, 80));
+		await login("technician"); // makes sure the demo technician exists
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
+		const alice = await loginByEmail("alice@student.monash.edu", outbound);
+		outbound.length = 0;
+		const mails = () =>
+			outbound.filter((o) => o.url.includes("agentmail")).map((o) => (o.body as any).subject);
+		const telegram = (method: string) =>
+			outbound
+				.filter((o) => o.url.includes("api.telegram.org") && o.url.endsWith(`/${method}`))
+				.map((o) => o.body as any);
+		const tap = (data: string) =>
+			SELF.fetch("https://app.test/api/telegram/webhook", {
+				method: "POST",
+				headers: {
+					"content-type": "application/json",
+					"x-telegram-bot-api-secret-token": "webhook-secret",
+				},
+				body: JSON.stringify({
+					callback_query: {
+						id: "q",
+						data,
+						message: { chat: { id: 777 }, message_id: 9 },
+						from: { id: 1 },
+					},
+				}),
+			});
+
+		// Upload and submit: the technician gets the approval request on Telegram.
+		const job = await submitJob(alice, A1_WHITE(), { title: "Bracket" });
+		await settle();
+		const request = telegram("sendPhoto").find((m) => /New print to approve/.test(m.caption));
+		expect(request?.chat_id).toBe("777");
+		expect(JSON.parse(request.reply_markup).inline_keyboard[0][0].callback_data).toBe(
+			`approve:${job.id}`,
+		);
+
+		// Approve from Telegram: the student is emailed, then printing starts (simulated printer).
+		await tap(`approve:${job.id}`);
+		await settle();
+		expect(telegram("answerCallbackQuery").at(-1).text).toBe("Approved ✅");
+		expect(mails()).toEqual(["Approved: Bracket", "Printing: Bracket"]);
+
+		// It finishes: student email, and a Telegram alert with the two pickup buttons.
+		await fastForward(job.id);
+		await getJob(alice, job.id);
+		await settle();
+		expect(mails().at(-1)).toBe("Ready to collect: Bracket");
+		const ready = telegram("sendPhoto").find((m) => /Ready to collect/.test(m.caption));
+		expect(
+			JSON.parse(ready.reply_markup).inline_keyboard[0].map((b: any) => b.callback_data),
+		).toEqual([`collect:${job.id}`, `hold:${job.id}`]);
+
+		// Taken off the plate from Telegram: the student is emailed to pick it up.
+		await tap(`hold:${job.id}`);
+		await settle();
+		expect((await getJob(alice, job.id)).status).toBe("held");
+		expect(mails().at(-1)).toBe("Pick up at the lab: Bracket");
+
+		// Handed over from Telegram.
+		await tap(`collect:${job.id}`);
+		expect((await getJob(alice, job.id)).status).toBe("collected");
+		expect(telegram("answerCallbackQuery").at(-1).text).toBe("Handed to the student 🤝");
+		// Every email went to the student, each with the plate picture.
+		for (const o of outbound.filter((o) => o.url.includes("agentmail"))) {
+			expect((o.body as any).to).toEqual(["alice@student.monash.edu"]);
+			expect((o.body as any).attachments?.[0]?.content_id).toBe("plate-preview");
+		}
 	});
 
 	it("emails the student when a technician removes their print from the queue, with the reason", async () => {

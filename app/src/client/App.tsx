@@ -286,6 +286,8 @@ function Nav({
 function Login() {
 	const [email, setEmail] = useState("");
 	const [sent, setSent] = useState(false);
+	// One request at a time: a double click would send two emails and use up the daily allowance.
+	const [sending, setSending] = useState(false);
 	const [devLink, setDevLink] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(
 		new URLSearchParams(location.search).get("error") === "expired"
@@ -320,6 +322,7 @@ function Login() {
 					<form
 						onSubmit={async (e) => {
 							e.preventDefault();
+							if (sending) return;
 							setError(null);
 							if (
 								!/^[^@\s]+@(student\.monash\.edu|monash\.edu)$/.test(email.trim().toLowerCase())
@@ -327,12 +330,15 @@ function Login() {
 								setError("Sign in with your @student.monash.edu or @monash.edu email address.");
 								return;
 							}
+							setSending(true);
 							try {
 								const r = await post<{ devLink?: string }>("/auth/request", { email });
 								setDevLink(r.devLink ?? null);
 								setSent(true);
 							} catch (err) {
 								setError(err instanceof Error ? err.message : "Couldn't send the link.");
+							} finally {
+								setSending(false);
 							}
 						}}
 					>
@@ -347,8 +353,8 @@ function Login() {
 								placeholder="you@student.monash.edu"
 							/>
 						</label>
-						<button className="btn btn-primary wide" type="submit">
-							Email me a sign-in link
+						<button className="btn btn-primary wide" type="submit" disabled={sending}>
+							{sending ? "Sending…" : "Email me a sign-in link"}
 						</button>
 					</form>
 				)}
