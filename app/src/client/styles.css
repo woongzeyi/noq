@@ -440,6 +440,15 @@ a:focus-visible,
 	background: var(--good-soft);
 	color: var(--good);
 }
+.btn.icon-btn {
+	padding-inline: 8px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+.btn.icon-btn.starred {
+	color: var(--warn);
+}
 .list-row:has(.remove-row) {
 	flex-wrap: wrap;
 }
