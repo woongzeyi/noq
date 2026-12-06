@@ -11,6 +11,7 @@ import {
 	getJob,
 	login,
 	loginByEmail,
+	onlyPrinters,
 	printerByName,
 	resetDemo,
 	spools,
@@ -301,6 +302,63 @@ describe("Telegram bot", () => {
 
 	beforeEach(async () => {
 		await env.DB.prepare(`UPDATE users SET telegram_chat_id = NULL`).run();
+	});
+
+	it("lets a technician start and finish a technician-prints job from Telegram", async () => {
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
+		await onlyPrinters(tech, ["A1 #1"], "tech_manual");
+		const student = await login("student");
+		const tap = (data: string) =>
+			webhook({
+				callback_query: {
+					id: "q",
+					data,
+					message: { chat: { id: 777 }, message_id: 56 },
+					from: { id: 9 },
+				},
+			});
+		outbound.length = 0;
+		const job = await submitJob(student, A1_WHITE(), { approveWith: tech });
+		expect(job.status).toBe("assigned");
+		await new Promise((r) => setTimeout(r, 50));
+		const alert = sent("sendPhoto").find((m) => /Please start this print on A1 #1/.test(m.caption));
+		const keyboard = JSON.parse(alert.reply_markup).inline_keyboard;
+		expect(keyboard[0]).toEqual([
+			{ text: "▶️ I've started it", callback_data: `started:${job.id}` },
+		]);
+		expect(keyboard[1][0].url).toBe(`https://app.test/jobs/${job.id}`);
+
+		await tap(`started:${job.id}`);
+		expect((await getJob(student, job.id)).status).toBe("printing");
+		expect(sent("editMessageReplyMarkup").at(-1).reply_markup.inline_keyboard[0]).toEqual([
+			{ text: "✅ Finished", callback_data: `finished:${job.id}` },
+		]);
+		await tap(`started:${job.id}`);
+		expect(sent("answerCallbackQuery").at(-1).text).toBe("It isn't waiting to start any more.");
+
+		await tap(`finished:${job.id}`);
+		expect((await getJob(student, job.id)).status).toBe("done");
+		await new Promise((r) => setTimeout(r, 50));
+		expect(sent("sendPhoto").some((m) => /Ready to collect/.test(m.caption))).toBe(true);
+	});
+
+	it("won't start or finish an automatic or simulated print from Telegram", async () => {
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
+		const job = await submitJob(await login("student"), A1_WHITE(), { approveWith: tech });
+		expect(job.status).toBe("printing"); // simulated
+		await webhook({
+			callback_query: {
+				id: "q",
+				data: `finished:${job.id}`,
+				message: { chat: { id: 777 }, message_id: 57 },
+				from: { id: 9 },
+			},
+		});
+		expect((await getJob(tech, job.id)).status).toBe("printing");
 	});
 
 	it("offers Handed to student and Took it off the plate on a finished print, and acts on both", async () => {

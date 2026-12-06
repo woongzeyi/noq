@@ -3,10 +3,17 @@
 import { Hono } from "hono";
 import { DEMO_USERS, emailAllowed, isDemo, requireTech, toUser, type AppEnv } from "../auth.ts";
 import { now, randomToken, type UserRow } from "../db.ts";
-import { esc, telegram, telegramConfigured, tgText } from "../notify.ts";
+import {
+	esc,
+	manualRunningButtons,
+	telegram,
+	telegramConfigured,
+	tgText,
+	type TgButton,
+} from "../notify.ts";
 import { rememberWebhook, setTelegramWebhook, webhookUrl } from "../telegram-webhook.ts";
 import { ctxOf } from "./ctx.ts";
-import { clearBed, handOver } from "../scheduler.ts";
+import { clearBed, finishJob, handOver, startPrinting } from "../scheduler.ts";
 import { approveJob, rejectJob } from "./jobs.ts";
 
 export const tg = new Hono<AppEnv>();
@@ -135,7 +142,7 @@ tg.post("/webhook", async (c) => {
 		const [action, jobId] = cq.data.split(":");
 		const ctx = ctxOf(c);
 		/** Swap the buttons on the message that was tapped (other technicians' copies answer "already done"). */
-		const setButtons = (rows: { text: string; callback_data: string }[][]) =>
+		const setButtons = (rows: TgButton[][]) =>
 			telegram(c.env, "editMessageReplyMarkup", {
 				chat_id: chatId,
 				message_id: cq.message!.message_id,
@@ -156,6 +163,23 @@ tg.post("/webhook", async (c) => {
 				(await handOver(ctx, jobId, tech.id, tech.name));
 			answer = ok ? "Handed to the student 🤝" : "Already done.";
 			if (ok) await setButtons([]);
+		} else if ((action === "started" || action === "finished") && jobId) {
+			// Manual printers only: auto and simulated printers report for themselves.
+			const job = await c.env.DB.prepare(
+				`SELECT j.status, p.mode FROM jobs j JOIN printers p ON p.id = j.printer_id WHERE j.id = ?`,
+			)
+				.bind(jobId)
+				.first<{ status: string; mode: string }>();
+			const manual = job && (job.mode === "tech_manual" || job.mode === "student_self");
+			if (manual && action === "started") {
+				ok = await startPrinting(ctx, jobId, `marked by ${tech.name}`);
+				answer = ok ? "Marked as printing ▶️" : "It isn't waiting to start any more.";
+				if (ok) await setButtons(manualRunningButtons(jobId, c.get("appUrl")));
+			} else if (manual && action === "finished" && job.status === "printing") {
+				ok = await finishJob(ctx, jobId, "done", 1);
+				answer = ok ? "Marked as finished ✅" : "Already done.";
+				if (ok) await setButtons([]);
+			} else answer = "Already done.";
 		} else if (action === "hold" && jobId) {
 			ok = await clearBed(ctx, jobId, tech.id);
 			answer = ok
