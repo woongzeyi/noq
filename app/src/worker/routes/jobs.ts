@@ -23,6 +23,7 @@ import {
 import {
 	clearBed,
 	discardFinished,
+	failAfterFinish,
 	finishJob,
 	handOver,
 	requestStop,
@@ -474,6 +475,12 @@ jobs.post("/:id/failed", async (c) => {
 	if (!(isTech || (isOwner && job.printer_mode === "student_self")))
 		return c.json({ error: "Not allowed." }, 403);
 	const ctx = ctxOf(c);
+	// Counted as finished when the estimate ran out, but it actually failed.
+	if (manual && job.status === "done") {
+		const p = typeof progress === "number" ? progress : 1;
+		const ok = await failAfterFinish(ctx, job.id, p, (reason || "").slice(0, 200) || undefined);
+		return ok ? c.json({ ok }) : c.json({ error: "This print can't be marked failed now." }, 409);
+	}
 	if (!manual) {
 		await requestStop(ctx, job.id, (reason || "Stopped by technician").slice(0, 200));
 		return c.json({ ok: true });

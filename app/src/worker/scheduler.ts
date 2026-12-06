@@ -585,6 +585,53 @@ export async function clearBed(
 }
 
 /**
+ * Technician prints and Students print count as finished when the slicer's estimate is up, before
+ * anyone has looked. If it turns out to have failed (still on the plate, not collected), record the
+ * failure instead: give back the filament it didn't use and tell the student and technicians.
+ */
+export async function failAfterFinish(
+	ctx: Ctx,
+	jobId: string,
+	progress: number,
+	reason?: string,
+): Promise<boolean> {
+	const db = ctx.env.DB;
+	const job = await db.prepare(`SELECT * FROM jobs WHERE id = ?`).bind(jobId).first<JobRow>();
+	if (!job || job.status !== "done") return false;
+	const p = Math.max(0, Math.min(1, progress));
+	const grams = Math.round(job.est_grams * p * 100) / 100;
+	const refund = Math.max(0, (job.grams_used ?? 0) - grams);
+	const t = now();
+	const res = await db
+		.prepare(
+			`UPDATE jobs SET status = 'failed', progress = ?, grams_used = ?, failure_reason = ?, updated_at = ?
+			 WHERE id = ? AND status = 'done'`,
+		)
+		.bind(p, grams, reason ?? null, t, jobId)
+		.run();
+	if (!res.meta.changes) return false;
+	await db.batch([
+		db
+			.prepare(`UPDATE spools SET remaining_g = remaining_g + ? WHERE id = ?`)
+			.bind(refund, job.spool_id),
+		db
+			.prepare(
+				`UPDATE usage SET outcome = 'failed', grams = ?, seconds = ? WHERE job_id = ? AND outcome = 'done'`,
+			)
+			.bind(grams, Math.round(job.est_seconds * p), jobId),
+		eventStmt(
+			db,
+			"failed",
+			`Failed at ${Math.round(p * 100)}%${reason ? ` (${reason})` : ""}. ${grams.toFixed(1)} g used.`,
+			{ jobId, printerId: job.printer_id },
+		),
+	]);
+	ctx.bg(notifyStudent(ctx.env, jobId, "failed", ctx.appUrl));
+	ctx.bg(notifyTechnicians(ctx.env, "failed", "A print failed", jobId, reason));
+	return true;
+}
+
+/**
  * A technician calls off a print that already finished (on the plate or waiting at the lab): it
  * won't be collected. The filament stays counted. A print still on the plate keeps the printer
  * waiting for "Plate cleared", because the part is physically still there.

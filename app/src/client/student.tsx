@@ -359,6 +359,28 @@ export function JobActions({
 				Withdraw
 			</ActionButton>,
 		);
+	// Manual prints count as finished when the estimate is up; until collected, it can still be marked failed.
+	if (
+		j.status === "done" &&
+		manual &&
+		((isTech && !isOwner) || (isOwner && j.printerMode === "student_self"))
+	)
+		buttons.push(
+			<ActionButton
+				key="fl"
+				kind="ghost"
+				onClick={async () => {
+					const reason = window.prompt("What went wrong? (e.g. spaghetti, warping)", "");
+					if (reason === null) return;
+					const pct = window.prompt("Roughly how far did it get? (0 to 100%)", "50");
+					if (pct === null) return;
+					const progress = Math.max(0, Math.min(100, Number(pct) || 0)) / 100;
+					await act("failed", "Marked as failed.", { reason, progress })();
+				}}
+			>
+				{isOwner ? "It failed" : "Failed"}
+			</ActionButton>,
+		);
 	if (isTech && !isOwner) buttons.push(<TechCancel key="x" job={j} onDone={onChange} />);
 	return buttons.length ? <div className="actions">{buttons}</div> : null;
 }
