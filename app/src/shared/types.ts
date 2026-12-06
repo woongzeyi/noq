@@ -65,8 +65,11 @@ export type JobStatus =
 
 export interface AiCheck {
 	source: "ilmu" | "rules";
+	/** Written for the lab technician: what to weigh before approving. */
 	summary: string;
 	warnings: string[];
+	/** The same check written for the student who uploaded it. Stored, then shown only to students. */
+	forStudent?: { summary: string; warnings: string[] };
 }
 
 export interface FilamentUse {

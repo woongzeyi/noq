@@ -28,8 +28,8 @@ function defaultResponse(url: URL, req: Outbound): Response {
 				{
 					message: {
 						content: JSON.stringify({
-							summary: "Looks fine to print.",
-							warnings: ["Model warning."],
+							technician: { summary: "Looks fine to print.", warnings: ["Model warning."] },
+							student: { summary: "Your print looks good.", warnings: ["Tip for you."] },
 						}),
 					},
 				},

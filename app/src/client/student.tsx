@@ -340,7 +340,7 @@ export function NewPrint({ demo }: { demo: boolean }) {
 							)}
 							{draft.ai.warnings.length > 0 && (
 								<p className="small muted">
-									You can still submit. The technician will see these notes too.
+									You can still submit. The lab technician checks every print before it starts.
 								</p>
 							)}
 						</div>

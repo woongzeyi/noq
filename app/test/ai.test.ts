@@ -16,7 +16,7 @@ beforeAll(async () => {
 describe("rule checks (no ILMU key)", () => {
 	it("passes an ordinary print with a summary and no warnings", async () => {
 		const r = await prePrintCheck(noKey, parse3mf(make3mf({ seconds: 3600, grams: 20 })), "ok.3mf");
-		expect(r).toEqual({
+		expect(r).toMatchObject({
 			source: "rules",
 			summary: expect.stringContaining("Looks fine"),
 			warnings: [],
@@ -91,11 +91,15 @@ describe("ILMU check", () => {
 		await tech.put("/settings", { aiCheck: true });
 	});
 
-	it("asks ILMU's model and adds its summary and warnings to the rule warnings", async () => {
+	it("asks ILMU's model for a technician and a student version, each after the rule warnings", async () => {
 		const r = await prePrintCheck(env, parse3mf(make3mf({ seconds: 7 * 3600 })), "long.3mf");
 		expect(r.source).toBe("ilmu");
 		expect(r.summary).toBe("Looks fine to print.");
 		expect(r.warnings).toEqual([expect.stringMatching(/^Long print/), "Model warning."]);
+		expect(r.forStudent).toEqual({
+			summary: "Your print looks good.",
+			warnings: [expect.stringMatching(/^Long print/), "Tip for you."],
+		});
 
 		expect(outbound).toHaveLength(1);
 		const req = outbound[0]!;
@@ -116,14 +120,20 @@ describe("ILMU check", () => {
 				choices: [
 					{
 						message: {
-							content: 'Sure! ```json\n{"summary":"ok","warnings":["a","b","c","d"]}\n```',
+							content:
+								'Sure! ```json\n{"technician":{"summary":"ok","warnings":["a","b","c","d"]},"student":{"summary":"fine"}}\n```',
 						},
 					},
 				],
 			}),
 		);
 		const r = await prePrintCheck(env, parse3mf(make3mf()), "x.3mf");
-		expect(r).toEqual({ source: "ilmu", summary: "ok", warnings: ["a", "b", "c"] });
+		expect(r).toEqual({
+			source: "ilmu",
+			summary: "ok",
+			warnings: ["a", "b", "c"],
+			forStudent: { summary: "fine", warnings: [] },
+		});
 	});
 
 	it("falls back to the rule checks when ILMU returns an error", async () => {
