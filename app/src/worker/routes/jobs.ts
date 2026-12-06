@@ -2,7 +2,7 @@
 
 import { Hono, type Context } from "hono";
 import { requireName, requireTech, requireUser, type AppEnv } from "../auth.ts";
-import { prePrintCheck } from "../ai.ts";
+import { ruleCheck } from "../ai.ts";
 import {
 	JOB_SELECT,
 	eventStmt,
@@ -14,13 +14,29 @@ import {
 	queuePositions,
 	type JobJoinRow,
 } from "../db.ts";
-import { closeApprovalMessages, notifyApprovalRequest, notifyStudent } from "../notify.ts";
-import { clearBed, finishJob, requestStop, requeue, startPrinting, tick } from "../scheduler.ts";
+import {
+	TECH_REMOVED,
+	closeApprovalMessages,
+	notifyApprovalRequest,
+	notifyStudent,
+} from "../notify.ts";
+import {
+	clearBed,
+	finishJob,
+	handOver,
+	requestStop,
+	requeue,
+	startPrinting,
+	tick,
+	waitingReasons,
+} from "../scheduler.ts";
 import { NotSlicedError, parse3mf } from "../threemf.ts";
-import { ctxOf } from "./ctx.ts";
-import type { JobEvent } from "../../shared/types.ts";
+import { audienceOf, ctxOf } from "./ctx.ts";
+import type { AiCheck, JobEvent } from "../../shared/types.ts";
 
 const MAX_UPLOAD = 60 * 1024 * 1024;
+/** Uploads a student can make in an hour, submitted or not. */
+const UPLOADS_PER_HOUR = 20;
 
 export const jobs = new Hono<AppEnv>();
 jobs.use(requireUser);
@@ -38,21 +54,22 @@ jobs.post("/upload", async (c) => {
 	if (file.size > MAX_UPLOAD) return c.json({ error: "File is larger than 60 MB." }, 400);
 
 	const settings = await getSettings(c.env.DB);
-	const limit = user.role === "technician" ? Infinity : settings.maxQueuedPerUser;
-	// The per-student limit counts only jobs actually waiting: pending_approval and queued.
-	// Drafts, withdrawn/cancelled, rejected, failed and collected prints don't count.
-	const inProgress = await c.env.DB.prepare(
+	const isTech = user.role === "technician";
+	// Unsubmitted uploads don't count toward the waiting limit: students can't see them, and the limit is
+	// enforced again on submit. Uploading is refused early only when the student couldn't submit anyway.
+	const waiting = await c.env.DB.prepare(
 		`SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND status IN ('pending_approval','queued')`,
 	)
 		.bind(user.id)
 		.first<{ n: number }>();
-	if ((inProgress?.n ?? 0) >= limit)
+	if (!isTech && (waiting?.n ?? 0) >= settings.maxQueuedPerUser)
 		return c.json(
 			{
-				error: `You already have ${inProgress!.n} print${inProgress!.n === 1 ? "" : "s"} waiting. The limit is ${settings.maxQueuedPerUser}; submit or withdraw one before adding another.`,
+				error: `You already have ${waiting!.n} print${waiting!.n === 1 ? "" : "s"} waiting. The limit is ${settings.maxQueuedPerUser}; you can add another once one of them starts printing, or withdraw one from My prints.`,
 			},
 			429,
 		);
+	const uploadsSince = now() - 60 * 60_000;
 
 	const bytes = new Uint8Array(await file.arrayBuffer());
 	let parsed;
@@ -74,20 +91,21 @@ jobs.post("/upload", async (c) => {
 			httpMetadata: { contentType: "image/png" },
 		});
 
-	const ai = await prePrintCheck(c.env, parsed, file.name);
+	// Rules now, so the page shows at once; ILMU's version replaces them in the background.
+	const { rules, askAi } = await ruleCheck(c.env, parsed, file.name);
+	const ai: AiCheck = askAi ? { ...rules, pending: true } : rules;
 	const t = now();
 	const title = (parsed.objectNames[0] || file.name.replace(/\.gcode\.3mf$|\.3mf$/i, "")).slice(
 		0,
 		80,
 	);
-	// The count check is part of the INSERT so two concurrent uploads can't both pass the
-	// earlier friendly check and exceed the limit.
+	// A cap on uploads per hour (checked inside the INSERT, so parallel uploads can't slip past) stops
+	// anyone filling storage or the ILMU allowance.
 	const inserted = await c.env.DB.prepare(
 		`INSERT INTO jobs (id, user_id, title, filename, file_key, preview_key, size_bytes, plate_index, est_seconds, est_grams,
 		   material, color_hex, printer_model, filaments, ai, status, created_at, updated_at)
 		 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'draft', ?16, ?17
-		 WHERE (SELECT COUNT(*) FROM jobs
-		        WHERE user_id = ?2 AND status IN ('pending_approval','queued')) < ?18`,
+		 WHERE (SELECT COUNT(*) FROM jobs WHERE user_id = ?2 AND created_at > ?19) < ?18`,
 	)
 		.bind(
 			id,
@@ -107,17 +125,26 @@ jobs.post("/upload", async (c) => {
 			JSON.stringify(ai),
 			t,
 			t,
-			user.role === "technician" ? Number.MAX_SAFE_INTEGER : settings.maxQueuedPerUser,
+			isTech ? Number.MAX_SAFE_INTEGER : UPLOADS_PER_HOUR,
+			uploadsSince,
 		)
 		.run();
 	if (!inserted.meta.changes)
 		return c.json(
 			{
-				error: `The per-student limit is ${settings.maxQueuedPerUser} waiting prints. Finish or withdraw one first.`,
+				error: `You've uploaded ${UPLOADS_PER_HOUR} files in the last hour. Please wait a little before uploading another.`,
 			},
 			429,
 		);
-	return c.json({ job: jobFromRow((await getJob(c.env.DB, id))!) });
+	if (askAi)
+		c.executionCtx.waitUntil(
+			askAi().then((done) =>
+				c.env.DB.prepare(`UPDATE jobs SET ai = ? WHERE id = ?`)
+					.bind(JSON.stringify(done), id)
+					.run(),
+			),
+		);
+	return c.json({ job: jobFromRow((await getJob(c.env.DB, id))!, null, audienceOf(c)) });
 });
 
 /** Submit a draft for approval. */
@@ -178,7 +205,7 @@ jobs.post("/:id/submit", async (c) => {
 	}
 	await eventStmt(c.env.DB, "submitted", "Submitted for approval.", { jobId: job.id }).run();
 	c.executionCtx.waitUntil(notifyApprovalRequest(c.env, job.id, c.get("appUrl")));
-	return c.json({ job: jobFromRow((await getJob(c.env.DB, job.id))!) });
+	return c.json({ job: jobFromRow((await getJob(c.env.DB, job.id))!, null, audienceOf(c)) });
 });
 
 jobs.get("/", async (c) => {
@@ -210,7 +237,13 @@ jobs.get("/", async (c) => {
 		).results;
 	}
 	const pos = await queuePositions(c.env.DB);
-	return c.json({ jobs: rows.map((r) => jobFromRow(r, pos.get(r.id) ?? null)) });
+	const why = await waitingReasons(c.env.DB, rows);
+	return c.json({
+		jobs: rows.map((r) => ({
+			...jobFromRow(r, pos.get(r.id) ?? null, audienceOf(c)),
+			waitingFor: why.get(r.id) ?? null,
+		})),
+	});
 });
 
 jobs.get("/:id", async (c) => {
@@ -225,7 +258,14 @@ jobs.get("/:id", async (c) => {
 	)
 		.bind(job.id)
 		.all<JobEvent>();
-	return c.json({ job: jobFromRow(job, pos.get(job.id) ?? null), events });
+	const why = await waitingReasons(c.env.DB, [job]);
+	return c.json({
+		job: {
+			...jobFromRow(job, pos.get(job.id) ?? null, audienceOf(c)),
+			waitingFor: why.get(job.id) ?? null,
+		},
+		events,
+	});
 });
 
 /** Plate preview image. Private to the owner and technicians. */
@@ -359,7 +399,9 @@ jobs.post("/:id/priority", requireTech, async (c) => {
 		return c.json({ error: "Only up and down moves are supported." }, 409);
 	const db = c.env.DB;
 	const { results } = await db
-		.prepare(`SELECT id, priority, queue_pos FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`)
+		.prepare(
+			`SELECT id, priority, queue_pos FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`,
+		)
 		.all<{ id: string; priority: number; queue_pos: number }>();
 	const i = results.findIndex((r) => r.id === id);
 	if (i < 0) return c.json({ error: "Only queued jobs can be moved." }, 409);
@@ -446,8 +488,23 @@ jobs.post("/:id/collect", async (c) => {
 	if (!job) return c.json({ error: "Not found." }, 404);
 	if (!isOwner && !isTech)
 		return c.json({ error: "Only the owner or a lab technician can collect this print." }, 403);
-	const ok = await clearBed(ctxOf(c), job.id, user.id);
+	// Waiting at the lab: the student found it (wherever the technician left it) and has it now.
+	if (job.status === "held" && isOwner) {
+		const ok = await handOver(ctxOf(c), job.id, user.id, user.name, true);
+		return ok ? c.json({ ok }) : c.json({ error: "Nothing to collect." }, 409);
+	}
+	const { handedOver } = await c.req
+		.json<{ handedOver?: boolean }>()
+		.catch(() => ({ handedOver: false }));
+	const ok = await clearBed(ctxOf(c), job.id, user.id, isTech && !!handedOver);
 	return ok ? c.json({ ok }) : c.json({ error: "Nothing to collect." }, 409);
+});
+
+/** Technician: the student picked up a print that was waiting at the lab. */
+jobs.post("/:id/handover", requireTech, async (c) => {
+	const user = c.get("user")!;
+	const ok = await handOver(ctxOf(c), c.req.param("id"), user.id, user.name);
+	return ok ? c.json({ ok }) : c.json({ error: "This print isn't waiting at the lab." }, 409);
 });
 
 jobs.post("/:id/requeue", async (c) => {
@@ -481,14 +538,21 @@ jobs.post("/:id/cancel", async (c) => {
 		await requestStop(ctxOf(c), job.id, "Stopped by technician");
 		return c.json({ ok: true });
 	}
+	const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: "" }));
+	const ctx = ctxOf(c);
 	const ok = await finishJob(
-		ctxOf(c),
+		ctx,
 		job.id,
 		"cancelled",
 		0,
-		isOwner ? "Withdrawn by owner" : "Cancelled by technician",
+		isOwner ? "Withdrawn by owner" : reason?.trim().slice(0, 300) || TECH_REMOVED,
 	);
-	return ok ? c.json({ ok }) : c.json({ error: "This print can't be cancelled now." }, 409);
+	if (!ok) return c.json({ error: "This print can't be cancelled now." }, 409);
+	if (job.status === "pending_approval")
+		ctx.bg(closeApprovalMessages(c.env, job.id, isOwner ? "Withdrawn by the student" : "Removed"));
+	// A technician removed someone else's print: tell the student.
+	if (!isOwner) ctx.bg(notifyStudent(c.env, job.id, "removed", ctx.appUrl));
+	return c.json({ ok });
 });
 
 /** Student self-print: give the offered slot back and wait for the next one. */
