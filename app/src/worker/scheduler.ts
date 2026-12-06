@@ -567,8 +567,14 @@ export async function clearBed(
 	return true;
 }
 
-/** A technician hands a held print to its student. */
-export async function handOver(ctx: Ctx, jobId: string, techId: string, techName: string) {
+/** A held print reaches its student: a technician hands it over, or the student says they've got it. */
+export async function handOver(
+	ctx: Ctx,
+	jobId: string,
+	byId: string,
+	byName: string,
+	byStudent = false,
+) {
 	const db = ctx.env.DB;
 	const t = now();
 	const res = await db
@@ -576,10 +582,15 @@ export async function handOver(ctx: Ctx, jobId: string, techId: string, techName
 			`UPDATE jobs SET status = 'collected', collected_at = ?, collected_by = ?, updated_at = ?
 			 WHERE id = ? AND status = 'held'`,
 		)
-		.bind(t, techId, t, jobId)
+		.bind(t, byId, t, jobId)
 		.run();
 	if (!res.meta.changes) return false;
-	await eventStmt(db, "collected", `Handed to the student by ${techName}.`, { jobId }).run();
+	await eventStmt(
+		db,
+		"collected",
+		byStudent ? "Picked up by the student." : `Handed to the student by ${byName}.`,
+		{ jobId },
+	).run();
 	return true;
 }
 

@@ -369,7 +369,7 @@ export async function notifyStudent(
 			heading: "Your print is waiting at the lab",
 			lines: [
 				`"${job.title}" finished${where}, and the lab technician has taken it off the printer to keep it safe.`,
-				"Go to the lab and ask the technician for it. They'll mark it as handed over to you.",
+				'Go to the lab and ask the technician for it. If you find it yourself, tap "Collected" in the app.',
 			],
 		},
 		removed: {

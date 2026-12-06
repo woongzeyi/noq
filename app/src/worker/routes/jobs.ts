@@ -488,6 +488,11 @@ jobs.post("/:id/collect", async (c) => {
 	if (!job) return c.json({ error: "Not found." }, 404);
 	if (!isOwner && !isTech)
 		return c.json({ error: "Only the owner or a lab technician can collect this print." }, 403);
+	// Waiting at the lab: the student found it (wherever the technician left it) and has it now.
+	if (job.status === "held" && isOwner) {
+		const ok = await handOver(ctxOf(c), job.id, user.id, user.name, true);
+		return ok ? c.json({ ok }) : c.json({ error: "Nothing to collect." }, 409);
+	}
 	const { handedOver } = await c.req
 		.json<{ handedOver?: boolean }>()
 		.catch(() => ({ handedOver: false }));
