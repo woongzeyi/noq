@@ -14,7 +14,14 @@ import {
 	type PrinterRow,
 	type SpoolRow,
 } from "./db.ts";
-import { notifyStudent, notifyTechnicians } from "./notify.ts";
+import { colourClose, colourName } from "./colours.ts";
+import {
+	collectButtons,
+	manualStartButtons,
+	notifyApprovalRequest,
+	notifyStudent,
+	notifyTechnicians,
+} from "./notify.ts";
 
 export interface Ctx {
 	env: Env;
@@ -31,29 +38,25 @@ const MYT_OFFSET_MIN = 8 * 60; // Malaysia is UTC+8, no daylight saving
 /** Brings everything up to date. Called by the cron trigger and after every state change. */
 export async function tick(ctx: Ctx): Promise<void> {
 	const settings = await getSettings(ctx.env.DB);
+	// A lab-wide mode change reaches busy printers once their print is over.
+	await ctx.env.DB.prepare(
+		`UPDATE printers SET mode = pending_mode, pending_mode = NULL
+		 WHERE pending_mode IS NOT NULL AND status IN ('idle','offline','awaiting_clear')`,
+	).run();
 	await advanceSimulated(ctx, settings);
 	await expireSlots(ctx);
 	await assignQueued(ctx, settings);
 }
 
-/** Isolated test-only mode: one job at a time on a compatible printer, about 60 seconds each,
- *  to exercise the collection workflow without touching real timing or the bridge. */
-export const COLLECTION_TEST_SECONDS = 60;
-
 async function advanceSimulated(ctx: Ctx, settings: Settings): Promise<void> {
 	const { results } = await ctx.env.DB.prepare(
-		`SELECT j.*, p.mode AS printer_mode FROM jobs j JOIN printers p ON p.id = j.printer_id
-		 WHERE j.status = 'printing' AND (p.mode = 'simulated' OR p.mode = 'collection_test')`,
-	).all<JobRow & { printer_mode: string }>();
+		`SELECT j.* FROM jobs j JOIN printers p ON p.id = j.printer_id
+		 WHERE j.status = 'printing' AND p.mode = 'simulated'`,
+	).all<JobRow>();
 	const t = now();
 	for (const job of results) {
-		// Test mode ignores est_seconds and simSpeed: every job takes the same minute.
-		const duration =
-			job.printer_mode === "collection_test"
-				? COLLECTION_TEST_SECONDS
-				: Math.max(1, job.est_seconds / Math.max(1, settings.simSpeed));
-		const elapsed = (t - (job.started_at ?? t)) / 1000;
-		const progress = Math.min(1, elapsed / Math.max(1, duration));
+		const elapsed = ((t - (job.started_at ?? t)) / 1000) * Math.max(1, settings.simSpeed);
+		const progress = Math.min(1, elapsed / Math.max(1, job.est_seconds));
 		if (progress >= 1) {
 			await finishJob(ctx, job.id, "done", 1);
 		} else if (progress - job.progress > 0.005) {
@@ -108,12 +111,78 @@ function withinOpeningHours(settings: Settings, durationS: number): boolean {
 	return nowMin >= open && nowMin + durationS / 60 <= close;
 }
 
-function colourClose(a: string, b: string): boolean {
-	const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-	const [x, y] = [rgb(a), rgb(b)];
-	if (x.some(Number.isNaN) || y.some(Number.isNaN)) return a.toUpperCase() === b.toUpperCase();
-	// Slicer presets and real spools rarely share the exact hex; allow near matches.
-	return Math.hypot(x[0]! - y[0]!, x[1]! - y[1]!, x[2]! - y[2]!) < 60;
+/** Whether a spool can print a job: same material, close enough colour (unless matching is by material only), enough left. */
+export function spoolFits(settings: Settings, s: SpoolRow, job: JobRow): boolean {
+	if (s.material.toUpperCase() !== job.material.toUpperCase()) return false;
+	if (settings.colorMatch === "strict" && !colourClose(s.color_hex, job.color_hex)) return false;
+	return s.remaining_g >= job.est_grams;
+}
+
+/** Printers the scheduler may hand a job to right now: idle, plate cleared, bridge seen recently. */
+function isFree(p: PrinterRow, t: number): boolean {
+	return (
+		p.status === "idle" &&
+		!!p.bed_clear &&
+		(p.mode !== "auto" || (p.last_seen_at !== null && t - p.last_seen_at < BRIDGE_STALE_MS))
+	);
+}
+
+/**
+ * Why each queued job hasn't started, in plain words, checked in the same order as assignQueued.
+ * Jobs that could start on the next run (or are only waiting for the jobs ahead) get no reason.
+ */
+export async function waitingReasons(db: D1Database, jobs: JobRow[]): Promise<Map<string, string>> {
+	const out = new Map<string, string>();
+	const queued = jobs.filter((j) => j.status === "queued");
+	if (!queued.length) return out;
+	const settings = await getSettings(db);
+	const { results: printers } = await db
+		.prepare(`SELECT * FROM printers ORDER BY name`)
+		.all<PrinterRow>();
+	const { results: spools } = await db
+		.prepare(`SELECT * FROM spools WHERE archived = 0`)
+		.all<SpoolRow>();
+	const { results: active } = await db
+		.prepare(
+			`SELECT user_id, COUNT(*) AS n FROM jobs WHERE status IN ('assigned','slot_offered','printing') GROUP BY user_id`,
+		)
+		.all<{ user_id: string; n: number }>();
+	const activeByUser = new Map(active.map((a) => [a.user_id, a.n]));
+	const t = now();
+
+	for (const job of queued) {
+		const what =
+			settings.colorMatch === "strict"
+				? `${colourName(job.color_hex)} ${job.material}`
+				: job.material;
+		const models = printers.filter((p) => !job.printer_model || p.model === job.printer_model);
+		const model = job.printer_model;
+		const ready = models.filter((p) => {
+			const s = spools.find((x) => x.printer_id === p.id);
+			return s && spoolFits(settings, s, job);
+		});
+		let reason: string | null = null;
+		if ((activeByUser.get(job.user_id) ?? 0) >= settings.maxPrintingPerUser)
+			reason = `Waiting for another print by the same student to finish (${settings.maxPrintingPerUser} at a time).`;
+		else if (!withinOpeningHours(settings, job.est_seconds))
+			reason = `Waiting for opening hours (${settings.openingHours.open}–${settings.openingHours.close}): it has to finish before closing.`;
+		else if (!models.length)
+			reason = model
+				? `The lab has no ${model} printer, which this file was sliced for.`
+				: "The lab has no printers yet.";
+		else if (!spools.some((s) => spoolFits(settings, s, job)))
+			reason = `No ${what} spool with ${Math.ceil(job.est_grams)} g left in stock.`;
+		else if (!ready.length)
+			reason = `Needs a ${what} spool loaded on ${models.length > 1 ? (model ? `an ${model} printer` : "a printer") : models[0]!.name}.`;
+		else if (!ready.some((p) => isFree(p, t))) {
+			const names = ready.map((p) => p.name).join(" or ");
+			reason = ready.every((p) => p.status === "offline")
+				? `${names} ${ready.length > 1 ? "are" : "is"} offline.`
+				: `Waiting for ${names} to be free.`;
+		}
+		if (reason) out.set(job.id, reason);
+	}
+	return out;
 }
 
 /** Print-seconds per printer over the last 7 days, including prints running now. */
@@ -145,9 +214,7 @@ async function assignQueued(ctx: Ctx, settings: Settings): Promise<void> {
 		.prepare(`SELECT * FROM printers WHERE status = 'idle' AND bed_clear = 1`)
 		.all<PrinterRow>();
 	const t = now();
-	let free = printers.filter(
-		(p) => p.mode !== "auto" || (p.last_seen_at !== null && t - p.last_seen_at < BRIDGE_STALE_MS),
-	);
+	let free = printers.filter((p) => isFree(p, t));
 	if (!free.length) return;
 
 	const { results: spools } = await db
@@ -173,10 +240,7 @@ async function assignQueued(ctx: Ctx, settings: Settings): Promise<void> {
 			const s = spoolOf.get(p.id);
 			if (!s) return false;
 			if (job.printer_model && p.model !== job.printer_model) return false;
-			if (s.material.toUpperCase() !== job.material.toUpperCase()) return false;
-			if (settings.colorMatch === "strict" && !colourClose(s.color_hex, job.color_hex))
-				return false;
-			return s.remaining_g >= job.est_grams;
+			return spoolFits(settings, s, job);
 		});
 		if (!eligible.length) continue;
 
@@ -218,7 +282,6 @@ async function assign(
 	let startedAt: number | null = null;
 	switch (printer.mode) {
 		case "simulated":
-		case "collection_test":
 			status = "printing";
 			startedAt = t;
 			break;
@@ -274,19 +337,11 @@ async function assign(
 		ctx.bg(
 			notifyTechnicians(
 				ctx.env,
+				"manualStart",
 				`Please start this print on ${printer.name}`,
 				job.id,
-				`Download the file from the web app.`,
-			),
-		);
-	// Collection test mode: tell the technician the job started so the one-minute run can be watched.
-	if (printer.mode === "collection_test")
-		ctx.bg(
-			notifyTechnicians(
-				ctx.env,
-				`Collection test started: ${job.title}`,
-				job.id,
-				`${printer.name} — this job runs for about ${COLLECTION_TEST_SECONDS} seconds, then waits for you to confirm it's collected before the next one starts.`,
+				`Download the file, start it on ${printer.name}, then tap "I've started it".`,
+				manualStartButtons(job.id, ctx.appUrl),
 			),
 		);
 	return true;
@@ -420,12 +475,15 @@ export async function finishJob(
 		ctx.bg(
 			notifyTechnicians(
 				ctx.env,
+				"done",
 				`Ready to collect: ${job.title}`,
 				jobId,
-				`${printerName ?? "The printer"} finished — the plate can be cleared once it's collected.`,
+				`${printerName ?? "The printer"} finished. Hand it to the student, or take it off the plate to free the printer and keep it at the lab (the student gets an email).`,
+				collectButtons(jobId),
 			),
 		);
-	if (outcome === "failed") ctx.bg(notifyTechnicians(ctx.env, "A print failed", jobId, reason));
+	if (outcome === "failed")
+		ctx.bg(notifyTechnicians(ctx.env, "failed", "A print failed", jobId, reason));
 
 	// Low-stock alert, once when crossing the threshold.
 	const spool = await db
@@ -440,6 +498,7 @@ export async function finishJob(
 		ctx.bg(
 			notifyTechnicians(
 				ctx.env,
+				"lowFilament",
 				`Low filament: ${spool.color_name} ${spool.material} has ${Math.round(spool.remaining_g)} g left`,
 			),
 		);
@@ -448,19 +507,41 @@ export async function finishJob(
 }
 
 /** Owner (or technician) has the print: the bed is clear and the printer can take the next job. */
-export async function clearBed(ctx: Ctx, jobId: string, byUserId: string): Promise<boolean> {
+/**
+ * The plate is cleared. When the student does it, a finished print is collected. When anyone else (a
+ * technician) does it, the printer is freed but a finished print is "held" at the lab until it's handed
+ * to the student, who is emailed to come for it.
+ */
+export async function clearBed(
+	ctx: Ctx,
+	jobId: string,
+	byUserId: string,
+	/** The technician gave it straight to the student, so there's nothing to hold. */
+	handedOver = false,
+): Promise<boolean> {
 	const db = ctx.env.DB;
 	const job = await db.prepare(`SELECT * FROM jobs WHERE id = ?`).bind(jobId).first<JobRow>();
 	if (!job || !["done", "failed", "cancelled"].includes(job.status) || job.collected_at)
 		return false;
 	const t = now();
+	const hold = job.status === "done" && byUserId !== job.user_id && !handedOver;
+	const by = await db
+		.prepare(`SELECT name FROM users WHERE id = ?`)
+		.bind(byUserId)
+		.first<{ name: string }>();
 	await db.batch([
-		db
-			.prepare(
-				`UPDATE jobs SET status = CASE WHEN status = 'done' THEN 'collected' ELSE status END,
-				   collected_at = ?, collected_by = ?, updated_at = ? WHERE id = ?`,
-			)
-			.bind(t, byUserId, t, jobId),
+		hold
+			? db
+					.prepare(
+						`UPDATE jobs SET status = 'held', updated_at = ? WHERE id = ? AND status = 'done'`,
+					)
+					.bind(t, jobId)
+			: db
+					.prepare(
+						`UPDATE jobs SET status = CASE WHEN status = 'done' THEN 'collected' ELSE status END,
+						   collected_at = ?, collected_by = ?, updated_at = ? WHERE id = ?`,
+					)
+					.bind(t, byUserId, t, jobId),
 		db
 			.prepare(
 				`UPDATE printers SET status = CASE WHEN status = 'offline' THEN 'offline' ELSE 'idle' END,
@@ -469,19 +550,56 @@ export async function clearBed(ctx: Ctx, jobId: string, byUserId: string): Promi
 			.bind(job.printer_id, jobId),
 		eventStmt(
 			db,
-			"collected",
-			job.status === "done" ? "Collected; plate cleared." : "Plate cleared.",
+			hold ? "held" : "collected",
+			hold
+				? `Taken off the plate by ${by?.name ?? "a technician"}; waiting at the lab to be picked up.`
+				: job.status !== "done"
+					? "Plate cleared."
+					: byUserId === job.user_id
+						? "Collected; plate cleared."
+						: `Handed to the student by ${by?.name ?? "a technician"}; plate cleared.`,
 			{
 				jobId,
 				printerId: job.printer_id,
 			},
 		),
 	]);
+	if (hold) ctx.bg(notifyStudent(ctx.env, jobId, "held", ctx.appUrl));
 	await tick(ctx);
 	return true;
 }
 
-/** Failed or cancelled job goes back in the queue (no second approval; the file hasn't changed). */
+/** A held print reaches its student: a technician hands it over, or the student says they've got it. */
+export async function handOver(
+	ctx: Ctx,
+	jobId: string,
+	byId: string,
+	byName: string,
+	byStudent = false,
+) {
+	const db = ctx.env.DB;
+	const t = now();
+	const res = await db
+		.prepare(
+			`UPDATE jobs SET status = 'collected', collected_at = ?, collected_by = ?, updated_at = ?
+			 WHERE id = ? AND status = 'held'`,
+		)
+		.bind(t, byId, t, jobId)
+		.run();
+	if (!res.meta.changes) return false;
+	await eventStmt(
+		db,
+		"collected",
+		byStudent ? "Picked up by the student." : `Handed to the student by ${byName}.`,
+		{ jobId },
+	).run();
+	return true;
+}
+
+/**
+ * Failed or cancelled job goes back in the queue. With the retryNeedsApproval setting it goes back to the
+ * technicians for approval first; otherwise it skips approval, since the file hasn't changed.
+ */
 export async function requeue(
 	ctx: Ctx,
 	jobId: string,
@@ -498,14 +616,21 @@ export async function requeue(
 	// submit can't push a student over the limit.
 	const res = await db
 		.prepare(
-			`UPDATE jobs SET status = 'queued', queue_pos = ?2, printer_id = NULL, spool_id = NULL, progress = 0,
+			`UPDATE jobs SET status = ?6, queue_pos = ?2, printer_id = NULL, spool_id = NULL, progress = 0,
 			   started_at = NULL, finished_at = NULL, grams_used = NULL, failure_reason = NULL,
 			   collected_at = NULL, collected_by = NULL, updated_at = ?3
 			 WHERE id = ?1
 			   AND ((SELECT role FROM users WHERE id = ?5) = 'technician'
 			     OR (SELECT COUNT(*) FROM jobs AS mine WHERE mine.user_id = ?5 AND mine.status IN ('pending_approval','queued')) < ?4)`,
 		)
-		.bind(jobId, pos, t, settings.maxQueuedPerUser, job.user_id)
+		.bind(
+			jobId,
+			pos,
+			t,
+			settings.maxQueuedPerUser,
+			job.user_id,
+			settings.retryNeedsApproval ? "pending_approval" : "queued",
+		)
 		.run();
 	if (!res.meta.changes) {
 		// Owner may be a technician (no limit), or the limit was hit.
@@ -520,12 +645,15 @@ export async function requeue(
 		eventStmt(
 			db,
 			"requeued",
-			`Back in the queue (${settings.requeuePosition === "keep" ? "kept its place" : "at the back"}).`,
+			settings.retryNeedsApproval
+				? "Sent back for approval before printing again."
+				: `Back in the queue (${settings.requeuePosition === "keep" ? "kept its place" : "at the back"}).`,
 			{
 				jobId,
 			},
 		),
 	]);
+	if (settings.retryNeedsApproval) ctx.bg(notifyApprovalRequest(ctx.env, jobId, ctx.appUrl));
 	await tick(ctx);
 	return "ok";
 }
