@@ -282,13 +282,7 @@ function Nav({
 	);
 }
 
-/**
- * Sign-in by emailed link. First pick Student or Lab technician, then enter your verified Monash
- * email. The choice only routes the wording — the server decides the role from the
- * TECHNICIAN_EMAILS allowlist, never from this picker.
- */
 function Login() {
-	const [picked, setPicked] = useState<"student" | "technician" | null>(null);
 	return (
 		<div className="login">
 			<div className="login-card card">
@@ -299,48 +293,14 @@ function Login() {
 				<p className="muted">
 					Submit 3D prints, see when it's your turn, and collect them when they're done.
 				</p>
-				{picked === null ? (
-					<>
-						<h2>Who are you?</h2>
-						<div className="role-choice">
-							<button className="btn btn-secondary role-card" onClick={() => setPicked("student")}>
-								<span className="role-title">Student</span>
-								<span className="muted small">
-									Submit prints, watch the queue, collect your parts.
-								</span>
-							</button>
-							<button
-								className="btn btn-secondary role-card"
-								onClick={() => setPicked("technician")}
-							>
-								<span className="role-title">Lab technician</span>
-								<span className="muted small">
-									Approve requests and manage the lab. Verified against the technician list —
-									sign in with your listed Monash email.
-								</span>
-							</button>
-						</div>
-					</>
-				) : (
-					<EmailStep
-						kind={picked}
-						onBack={() => setPicked(null)}
-					/>
-				)}
+				<EmailStep />
 			</div>
 		</div>
 	);
 }
 
-/** Email entry for a real, verified Monash sign-in. Works the same for both roles: the emailed
- *  link proves the address, and the server assigns student or technician from its allowlist. */
-function EmailStep({
-	kind,
-	onBack,
-}: {
-	kind: "student" | "technician";
-	onBack: () => void;
-}) {
+/** The server assigns the role after verifying the Monash email. */
+function EmailStep() {
 	const [email, setEmail] = useState("");
 	const [sent, setSent] = useState(false);
 	const [devLink, setDevLink] = useState<string | null>(null);
@@ -349,15 +309,9 @@ function EmailStep({
 			? "That sign-in link has expired or was already used. Get a new one."
 			: null,
 	);
-	const heading = kind === "student" ? "Student sign-in" : "Lab technician sign-in";
-	const hint =
-		kind === "student"
-			? "Use your @student.monash.edu email. Lab staff should use their @monash.edu address."
-			: "Use the Monash email listed with the lab (e.g. @monash.edu). If it's not on the technician list yet, you'll be signed in as a student.";
 	return (
 		<>
-			<h2>{heading}</h2>
-			<p className="muted small">{hint}</p>
+			<h2>Sign in</h2>
 			{sent ? (
 				<div className="sent">
 					<h2>Check your email</h2>
@@ -404,9 +358,6 @@ function EmailStep({
 					</label>
 					<button className="btn btn-primary wide" type="submit">
 						Email me a sign-in link
-					</button>
-					<button className="btn btn-ghost wide" type="button" onClick={onBack}>
-						Back
 					</button>
 				</form>
 			)}
