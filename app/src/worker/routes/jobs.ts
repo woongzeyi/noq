@@ -22,6 +22,7 @@ import {
 } from "../notify.ts";
 import {
 	clearBed,
+	discardFinished,
 	finishJob,
 	handOver,
 	requestStop,
@@ -532,20 +533,35 @@ jobs.post("/:id/requeue", async (c) => {
 jobs.post("/:id/cancel", async (c) => {
 	const { job, isOwner, isTech } = await loadForAction(c);
 	if (!job || (!isOwner && !isTech)) return c.json({ error: "Not found." }, 404);
-	if (job.status === "printing") {
-		if (!isTech)
-			return c.json({ error: "Ask a lab technician to stop a print that's running." }, 403);
-		await requestStop(ctxOf(c), job.id, "Stopped by technician");
-		return c.json({ ok: true });
-	}
 	const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: "" }));
 	const ctx = ctxOf(c);
+	const techReason = reason?.trim().slice(0, 300) || TECH_REMOVED;
+	// Running, finished or waiting at the lab: only a technician can call those off.
+	if (job.status === "printing" || job.status === "done" || job.status === "held") {
+		if (!isTech)
+			return c.json(
+				{
+					error:
+						job.status === "printing"
+							? "Ask a lab technician to stop a print that's running."
+							: "This print can't be cancelled now.",
+				},
+				403,
+			);
+		const ok =
+			job.status === "printing"
+				? (await requestStop(ctx, job.id, techReason), true)
+				: await discardFinished(ctx, job.id, techReason);
+		if (!ok) return c.json({ error: "This print can't be cancelled now." }, 409);
+		if (!isOwner) ctx.bg(notifyStudent(c.env, job.id, "removed", ctx.appUrl));
+		return c.json({ ok });
+	}
 	const ok = await finishJob(
 		ctx,
 		job.id,
 		"cancelled",
 		0,
-		isOwner ? "Withdrawn by owner" : reason?.trim().slice(0, 300) || TECH_REMOVED,
+		isOwner ? "Withdrawn by owner" : techReason,
 	);
 	if (!ok) return c.json({ error: "This print can't be cancelled now." }, 409);
 	if (job.status === "pending_approval")

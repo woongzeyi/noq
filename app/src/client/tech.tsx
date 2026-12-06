@@ -33,7 +33,7 @@ import {
 	toast,
 	usePoll,
 	StarIcon,
-	XIcon,
+	TechCancel,
 } from "./lib.tsx";
 import { JobActions } from "./student.tsx";
 
@@ -124,6 +124,7 @@ function NeedsYou() {
 							</div>
 						</Link>
 						<JobActions job={j} isOwner={false} isTech onChange={reload} />
+						<TechCancel job={j} onDone={reload} />
 					</div>
 				))}
 			</div>
@@ -680,6 +681,7 @@ function TechJobActions({ printer: p, onChange }: { printer: Printer; onChange: 
 			</ActionButton>,
 		);
 	}
+	if (j) buttons.push(<TechCancel key="x" job={j} onDone={onChange} />);
 	return buttons.length ? <div className="actions">{buttons}</div> : null;
 }
 
@@ -699,8 +701,6 @@ export function Queue() {
 		await post(`/jobs/${j.id}/priority`, { action });
 		reload();
 	};
-	const [removing, setRemoving] = useState<string | null>(null);
-	const [reason, setReason] = useState("");
 	return (
 		<div className="page">
 			<header className="page-head">
@@ -755,41 +755,8 @@ export function Queue() {
 								<ActionButton kind="ghost" onClick={move(j, "down")}>
 									↓
 								</ActionButton>
-								<button
-									className="btn btn-ghost icon-btn"
-									aria-label="Remove from the queue"
-									title="Remove from the queue"
-									aria-expanded={removing === j.id}
-									onClick={() => (setRemoving(removing === j.id ? null : j.id), setReason(""))}
-								>
-									<XIcon />
-								</button>
 							</div>
-							{removing === j.id && (
-								<div className="actions remove-row">
-									<input
-										className="grow"
-										autoFocus
-										placeholder="Reason for the student (optional), e.g. no green filament this week"
-										value={reason}
-										onChange={(e) => setReason(e.target.value)}
-									/>
-									<ActionButton
-										kind="danger"
-										onClick={async () => {
-											await post(`/jobs/${j.id}/cancel`, { reason });
-											toast(`Removed. ${j.ownerName} gets an email.`);
-											setRemoving(null);
-											reload();
-										}}
-									>
-										Remove from queue
-									</ActionButton>
-									<button className="btn btn-ghost" onClick={() => setRemoving(null)}>
-										Back
-									</button>
-								</div>
-							)}
+							<TechCancel job={j} onDone={reload} />
 						</div>
 					))}
 				</div>
@@ -798,17 +765,18 @@ export function Queue() {
 				<h2 className="section-title">On printers ({onPrinters.length})</h2>
 				<div className="list">
 					{onPrinters.map((j) => (
-						<Link key={j.id} to={`/jobs/${j.id}`} className="list-row">
+						<div key={j.id} className="list-row">
 							<Preview job={j} size="sm" />
-							<div className="grow">
+							<Link to={`/jobs/${j.id}`} className="grow">
 								<div className="row-title">{j.title}</div>
 								<div className="muted small">
 									{j.ownerName} · {j.printerName}
 									{j.printerModelName ? ` (${j.printerModelName})` : ""}
 								</div>
-							</div>
+							</Link>
 							<StatusBadge status={j.status} />
-						</Link>
+							<TechCancel job={j} onDone={reload} />
+						</div>
 					))}
 				</div>
 			</section>
@@ -836,6 +804,7 @@ export function Queue() {
 								>
 									Handed to student
 								</ActionButton>
+								<TechCancel job={j} onDone={reload} />
 							</div>
 						))}
 					</div>

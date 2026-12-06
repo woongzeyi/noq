@@ -1197,3 +1197,6 @@ body:has(.demo-launcher) main {
 .needs-you-row .actions {
 	justify-content: flex-end;
 }
+.tech-cancel {
+	display: contents;
+}

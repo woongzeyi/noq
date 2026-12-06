@@ -584,6 +584,25 @@ export async function clearBed(
 	return true;
 }
 
+/**
+ * A technician calls off a print that already finished (on the plate or waiting at the lab): it
+ * won't be collected. The filament stays counted. A print still on the plate keeps the printer
+ * waiting for "Plate cleared", because the part is physically still there.
+ */
+export async function discardFinished(ctx: Ctx, jobId: string, reason: string): Promise<boolean> {
+	const t = now();
+	const res = await ctx.env.DB.prepare(
+		`UPDATE jobs SET status = 'cancelled', failure_reason = ?, updated_at = ?
+		 WHERE id = ? AND status IN ('done','held')`,
+	)
+		.bind(reason, t, jobId)
+		.run();
+	if (!res.meta.changes) return false;
+	await eventStmt(ctx.env.DB, "cancelled", `Cancelled: ${reason}`, { jobId }).run();
+	await tick(ctx);
+	return true;
+}
+
 /** A held print reaches its student: a technician hands it over, or the student says they've got it. */
 export async function handOver(
 	ctx: Ctx,

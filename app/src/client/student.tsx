@@ -20,6 +20,7 @@ import {
 	post,
 	toast,
 	usePoll,
+	TechCancel,
 } from "./lib.tsx";
 
 const SAMPLES = [
@@ -358,6 +359,7 @@ export function JobActions({
 				Withdraw
 			</ActionButton>,
 		);
+	if (isTech && !isOwner) buttons.push(<TechCancel key="x" job={j} onDone={onChange} />);
 	return buttons.length ? <div className="actions">{buttons}</div> : null;
 }
 

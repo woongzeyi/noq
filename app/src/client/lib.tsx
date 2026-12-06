@@ -403,3 +403,70 @@ export function Toasts() {
 		</div>
 	);
 }
+
+/** Statuses a technician can call off with the X: from waiting for approval to waiting at the lab. */
+const CANCEL_WORDS: Partial<Record<JobStatus, { label: string; confirm: string }>> = {
+	pending_approval: { label: "Remove this request", confirm: "Remove request" },
+	queued: { label: "Remove from the queue", confirm: "Remove from queue" },
+	assigned: { label: "Cancel this print", confirm: "Cancel print" },
+	slot_offered: { label: "Cancel this print", confirm: "Cancel print" },
+	printing: { label: "Stop and cancel this print", confirm: "Stop and cancel" },
+	done: { label: "Cancel: it won't be collected", confirm: "Cancel print" },
+	held: { label: "Cancel: it won't be collected", confirm: "Cancel print" },
+};
+
+/**
+ * The technician's X on a print: opens a row for an optional reason, then cancels it and emails
+ * the student. Uses `display: contents`, so inside a flex row the reason row wraps onto its own line.
+ */
+export function TechCancel({ job: j, onDone }: { job: JobSummary; onDone: () => void }) {
+	const [open, setOpen] = useState(false);
+	const [reason, setReason] = useState("");
+	const words = CANCEL_WORDS[j.status];
+	if (!words) return null;
+	return (
+		<div className="tech-cancel">
+			<button
+				className="btn btn-ghost icon-btn"
+				aria-label={words.label}
+				title={words.label}
+				aria-expanded={open}
+				onClick={(e) => {
+					e.preventDefault();
+					e.stopPropagation();
+					setOpen(!open);
+					setReason("");
+				}}
+			>
+				<XIcon />
+			</button>
+			{open && (
+				<div className="actions remove-row" onClick={(e) => e.preventDefault()}>
+					<input
+						className="grow"
+						autoFocus
+						placeholder="Reason for the student (optional)"
+						value={reason}
+						onChange={(e) => setReason(e.target.value)}
+					/>
+					<ActionButton
+						kind="danger"
+						onClick={async () => {
+							await post(`/jobs/${j.id}/cancel`, { reason });
+							toast(
+								`${words.confirm.split(" ")[0] === "Remove" ? "Removed" : "Cancelled"}. ${j.ownerName} gets an email.`,
+							);
+							setOpen(false);
+							onDone();
+						}}
+					>
+						{words.confirm}
+					</ActionButton>
+					<button className="btn btn-ghost" onClick={() => setOpen(false)}>
+						Back
+					</button>
+				</div>
+			)}
+		</div>
+	);
+}
