@@ -165,6 +165,9 @@ function StatusLine({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boo
 					<ProgressBar value={j.progress} label="Print progress" />
 					<span className="muted small">
 						{Math.round(j.progress * 100)}% · about {fmtDuration(left)} left
+						{j.printerMode === "tech_manual" || j.printerMode === "student_self"
+							? " (from the slicer's estimate)"
+							: ""}
 					</span>
 				</div>
 			);
