@@ -11,7 +11,22 @@ import { colourClose, colourName } from "./colours.ts";
 import { fmtDuration, getSettings, type SpoolRow } from "./db.ts";
 import type { Parsed3mf } from "./threemf.ts";
 
+/** The whole check at once: rules, then ILMU when it's set up. */
 export async function prePrintCheck(env: Env, p: Parsed3mf, filename: string): Promise<AiCheck> {
+	const { rules, askAi } = await ruleCheck(env, p, filename);
+	return askAi ? askAi() : rules;
+}
+
+/**
+ * The rule checks, which take milliseconds, plus `askAi` when ILMU is set up and switched on. Uploads
+ * show the rules straight away and run `askAi` in the background; it never throws and falls back to the
+ * rules if ILMU fails twice.
+ */
+export async function ruleCheck(
+	env: Env,
+	p: Parsed3mf,
+	filename: string,
+): Promise<{ rules: AiCheck; askAi: (() => Promise<AiCheck>) | null }> {
 	const { results: spools } = await env.DB.prepare(
 		`SELECT * FROM spools WHERE archived = 0`,
 	).all<SpoolRow>();
@@ -67,9 +82,24 @@ export async function prePrintCheck(env: Env, p: Parsed3mf, filename: string): P
 	};
 
 	if (!env.ILMU_API_KEY || !env.ILMU_API_BASE || !env.ILMU_MODEL || !settings.aiCheck)
-		return rulesOnly;
+		return { rules: rulesOnly, askAi: null };
 
-	try {
+	const askAi = async (): Promise<AiCheck> => {
+		for (let attempt = 1; ; attempt++) {
+			try {
+				return await callIlmu();
+			} catch (e) {
+				console.error(
+					`AI pre-print check failed (attempt ${attempt}):`,
+					e instanceof Error ? e.message : e,
+				);
+				if (attempt >= 2) return rulesOnly;
+			}
+		}
+	};
+	return { rules: rulesOnly, askAi };
+
+	async function callIlmu(): Promise<AiCheck> {
 		const facts = {
 			filename,
 			objects: p.objectNames.slice(0, 10),
@@ -91,7 +121,7 @@ export async function prePrintCheck(env: Env, p: Parsed3mf, filename: string): P
 		const res = await fetch(`${String(env.ILMU_API_BASE).replace(/\/$/, "")}/chat/completions`, {
 			method: "POST",
 			headers: { authorization: `Bearer ${env.ILMU_API_KEY}`, "content-type": "application/json" },
-			signal: AbortSignal.timeout(10_000),
+			signal: AbortSignal.timeout(12_000),
 			body: JSON.stringify({
 				model: env.ILMU_MODEL,
 				temperature: 0.2,
@@ -137,11 +167,5 @@ export async function prePrintCheck(env: Env, p: Parsed3mf, filename: string): P
 			...version(json.technician, rulesOnly),
 			forStudent: version(json.student, rulesOnly.forStudent!),
 		};
-	} catch (e) {
-		console.error(
-			"AI pre-print check failed, using rules only:",
-			e instanceof Error ? e.message : e,
-		);
-		return rulesOnly;
 	}
 }

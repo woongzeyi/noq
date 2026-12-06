@@ -1,6 +1,6 @@
 // Student side: my prints, new print (drag and drop), print detail.
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { JobEvent, JobSummary, Printer, User } from "../shared/types.ts";
 import {
 	ActionButton,
@@ -274,6 +274,37 @@ export function NewPrint({ demo }: { demo: boolean }) {
 	const [note, setNote] = useState("");
 	const input = useRef<HTMLInputElement>(null);
 
+	// The rule check shows at once; ILMU's version arrives a few seconds later. Check back until it does.
+	const pendingId = draft?.ai?.pending ? draft.id : null;
+	useEffect(() => {
+		if (!pendingId) return;
+		let stop = false;
+		const started = Date.now();
+		const poll = async () => {
+			while (!stop && Date.now() - started < 45_000) {
+				await new Promise((r) => setTimeout(r, 1500));
+				if (stop) return;
+				const { job } = await api<{ job: JobSummary }>(`/jobs/${pendingId}`).catch(() => ({
+					job: null,
+				}));
+				if (stop || !job) continue;
+				if (!job.ai?.pending) {
+					setDraft((d) => (d && d.id === job.id ? { ...d, ai: job.ai } : d));
+					return;
+				}
+			}
+			// Gave up waiting: keep the rule check and stop the spinner.
+			if (!stop)
+				setDraft((d) =>
+					d && d.id === pendingId && d.ai ? { ...d, ai: { ...d.ai, pending: false } } : d,
+				);
+		};
+		void poll();
+		return () => {
+			stop = true;
+		};
+	}, [pendingId]);
+
 	const upload = async (file: File) => {
 		setError(null);
 		setBusy(true);
@@ -327,8 +358,14 @@ export function NewPrint({ demo }: { demo: boolean }) {
 					</dl>
 					{draft.ai && (
 						<div className={`ai-box ${draft.ai.warnings.length ? "tone-warn" : "tone-good"}`}>
-							<div className="ai-head">
+							<div className="ai-head" aria-live="polite">
 								Pre-print check{draft.ai.source === "ilmu" ? " (AI)" : ""}
+								{draft.ai.pending && (
+									<span className="ai-pending">
+										<span className="spinner" aria-hidden="true" />
+										AI check running…
+									</span>
+								)}
 							</div>
 							<p>{draft.ai.summary}</p>
 							{draft.ai.warnings.length > 0 && (

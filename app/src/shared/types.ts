@@ -70,6 +70,8 @@ export interface AiCheck {
 	warnings: string[];
 	/** The same check written for the student who uploaded it. Stored, then shown only to students. */
 	forStudent?: { summary: string; warnings: string[] };
+	/** The rules are showing and ILMU's version is still on its way. */
+	pending?: boolean;
 }
 
 export interface FilamentUse {
