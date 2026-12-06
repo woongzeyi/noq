@@ -72,9 +72,10 @@ export default defineConfig(({ isPreview, mode }) => {
 			TECHNICIAN_EMAILS: bindings.text(""),
 			// Restrict logins to one email domain, e.g. "student.example.edu.my". Empty = any.
 			ALLOWED_EMAIL_DOMAIN: bindings.text(""),
-			// OpenAI-compatible chat completions endpoint for the AI pre-print check. Empty = rule-based only.
-			ILMU_API_BASE: bindings.text(""),
-			ILMU_MODEL: bindings.text(""),
+			// ILMU's OpenAI-compatible endpoint and model for the AI pre-print check. The check only uses them
+			// when the ILMU_API_KEY secret is set too; without it, it falls back to rule-based warnings.
+			ILMU_API_BASE: bindings.text("https://api.ilmu.ai/v1"),
+			ILMU_MODEL: bindings.text("ilmu-glm-5.3-flash"),
 			// Telegram bot username (without @), used to build the link-your-account deep link.
 			// Live has @gweetah_bot, staging @TestingGweetahBot (its token is set on the staging site in Cloudflare).
 			// Branch sites have none: a bot's webhook can only point at one site.
