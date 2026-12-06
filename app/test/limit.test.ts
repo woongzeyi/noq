@@ -53,7 +53,7 @@ describe("waiting limit across all the paths that add waiting jobs", () => {
 		});
 	}
 
-	it("does not overfill the waiting queue when the bridge cannot start an assigned job", async () => {
+	it.each(["command", "telemetry"] as const)("keeps a failed start in the same waiting queue (%s)", async (report) => {
 		const { data: { token } } = await tech.post("/bridges", { name: "Mock bridge" });
 		const bridge = (path: string, body: unknown) => SELF.fetch(`https://app.test/api/bridge${path}`, {
 			method: "POST",
@@ -71,14 +71,35 @@ describe("waiting limit across all the paths that add waiting jobs", () => {
 		await submitJob(alice, A1_WHITE(), { approveWith: tech });
 		expect((await waiting(alice)).length).toBe(2);
 		expect((await alice.upload(A1_WHITE())).status).toBe(429);
+		await bridge("/status", { printerId: printer.id, jobId: assigned.id, state: "PAUSE" });
+		expect((await getJob(alice, assigned.id)).status).toBe("assigned");
 		const { commands } = await (await bridge("/poll", { printers: [printer.id] })).json() as {
 			commands: { id: string; jobId: string }[];
 		};
 		const start = commands.find((command) => command.jobId === assigned.id)!;
-		expect((await bridge(`/commands/${start.id}/result`, { ok: false, error: "Mock failure" })).status).toBe(200);
+		if (report === "command") {
+			expect((await bridge(`/commands/${start.id}/result`, { ok: false, error: "Mock failure" })).status).toBe(200);
+		} else {
+			expect((await bridge(`/commands/${start.id}/result`, { ok: true })).status).toBe(200);
+			expect((await bridge("/status", {
+				printerId: printer.id, jobId: assigned.id, state: "FAILED", error: "Mock preparation failure",
+			})).status).toBe(200);
+		}
 		expect((await getJob(alice, assigned.id)).status).toBe("queued");
 		expect((await waiting(alice)).length).toBe(2);
+		expect((await alice.upload(A1_WHITE())).status).toBe(429);
 		expect(await printerByName(tech, "A1 #1")).toMatchObject({ status: "offline", currentJobId: null });
+	});
+
+	it("blocks a third submission with one queued and one pending approval", async () => {
+		await setAllPrinters(tech, { offline: true });
+		const draft = await alice.upload(A1_WHITE());
+		expect(draft.status).toBe(200);
+		expect((await submitJob(alice, A1_WHITE(), { approveWith: tech })).status).toBe("queued");
+		expect((await submitJob(alice, A1_WHITE())).status).toBe("pending_approval");
+		expect((await alice.post(`/jobs/${draft.data.job.id}/submit`)).status).toBe(429);
+		expect((await waiting(alice)).map((job: { status: string }) => job.status).sort())
+			.toEqual(["pending_approval", "queued"]);
 	});
 
 	it("blocks simultaneous submits past the limit (atomic UPDATE, no TOCTOU)", async () => {
