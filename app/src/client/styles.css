@@ -440,6 +440,25 @@ a:focus-visible,
 	background: var(--good-soft);
 	color: var(--good);
 }
+.btn.icon-btn {
+	padding-inline: 8px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+.btn.icon-btn.starred {
+	color: var(--warn);
+}
+.list-row:has(.remove-row) {
+	flex-wrap: wrap;
+}
+.remove-row {
+	flex-basis: 100%;
+}
+.waiting-for {
+	color: var(--warn);
+	margin-top: 2px;
+}
 .tone-warn {
 	background: var(--warn-soft);
 	color: var(--warn);
@@ -676,6 +695,29 @@ a.list-row:hover {
 	font-weight: 650;
 	font-size: 13px;
 	margin-bottom: 2px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.ai-pending {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-weight: 500;
+	opacity: 0.75;
+}
+.spinner {
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	border: 2px solid currentColor;
+	border-right-color: transparent;
+	animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+	to {
+		transform: rotate(360deg);
+	}
 }
 .timeline {
 	list-style: none;
@@ -1025,6 +1067,9 @@ tr:last-child td {
 	.demo-panel {
 		animation: none;
 	}
+	.spinner {
+		animation-duration: 2.4s;
+	}
 }
 /* Keep the last bit of every page, and toasts, clear of the launcher. */
 body:has(.demo-launcher) main {
@@ -1167,4 +1212,15 @@ body:has(.demo-launcher) main {
 		grid-template-columns: 1fr;
 		gap: 0;
 	}
+}
+
+/* Approvals → Needs you: buttons drop under the title on narrow screens. */
+.needs-you-row {
+	flex-wrap: wrap;
+}
+.needs-you-row .grow {
+	min-width: 12rem;
+}
+.needs-you-row .actions {
+	justify-content: flex-end;
 }
