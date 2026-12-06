@@ -14,7 +14,12 @@ import {
 	queuePositions,
 	type JobJoinRow,
 } from "../db.ts";
-import { closeApprovalMessages, notifyApprovalRequest, notifyStudent } from "../notify.ts";
+import {
+	TECH_REMOVED,
+	closeApprovalMessages,
+	notifyApprovalRequest,
+	notifyStudent,
+} from "../notify.ts";
 import {
 	clearBed,
 	finishJob,
@@ -506,14 +511,21 @@ jobs.post("/:id/cancel", async (c) => {
 		await requestStop(ctxOf(c), job.id, "Stopped by technician");
 		return c.json({ ok: true });
 	}
+	const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: "" }));
+	const ctx = ctxOf(c);
 	const ok = await finishJob(
-		ctxOf(c),
+		ctx,
 		job.id,
 		"cancelled",
 		0,
-		isOwner ? "Withdrawn by owner" : "Cancelled by technician",
+		isOwner ? "Withdrawn by owner" : reason?.trim().slice(0, 300) || TECH_REMOVED,
 	);
-	return ok ? c.json({ ok }) : c.json({ error: "This print can't be cancelled now." }, 409);
+	if (!ok) return c.json({ error: "This print can't be cancelled now." }, 409);
+	if (job.status === "pending_approval")
+		ctx.bg(closeApprovalMessages(c.env, job.id, isOwner ? "Withdrawn by the student" : "Removed"));
+	// A technician removed someone else's print: tell the student.
+	if (!isOwner) ctx.bg(notifyStudent(c.env, job.id, "removed", ctx.appUrl));
+	return c.json({ ok });
 });
 
 /** Student self-print: give the offered slot back and wait for the next one. */

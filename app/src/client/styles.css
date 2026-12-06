@@ -440,6 +440,12 @@ a:focus-visible,
 	background: var(--good-soft);
 	color: var(--good);
 }
+.list-row:has(.remove-row) {
+	flex-wrap: wrap;
+}
+.remove-row {
+	flex-basis: 100%;
+}
 .waiting-for {
 	color: var(--warn);
 	margin-top: 2px;

@@ -281,6 +281,9 @@ export async function notifyTechnicians(
 
 // ---------------------------------------------------------------- student emails
 
+/** The recorded reason when a technician removes a print without giving one. */
+export const TECH_REMOVED = "Removed by the lab technician";
+
 export type StudentNotice =
 	| "approved"
 	| "rejected"
@@ -288,7 +291,8 @@ export type StudentNotice =
 	| "slot_offered"
 	| "done"
 	| "failed"
-	| "slot_expired";
+	| "slot_expired"
+	| "removed";
 
 export async function notifyStudent(
 	env: Env,
@@ -348,6 +352,17 @@ export async function notifyStudent(
 				`"${job.title}" stopped${where}${job.failure_reason ? `: ${job.failure_reason}` : "."}`,
 				"You can put it back in the queue from the app with one tap.",
 			],
+		},
+		removed: {
+			subject: `Removed from the queue: ${job.title}`,
+			heading: "Your print was taken out of the queue",
+			lines: [
+				`The lab technician removed "${job.title}" from the queue, so it won't be printed.`,
+				job.failure_reason && job.failure_reason !== TECH_REMOVED
+					? `Reason: ${job.failure_reason}`
+					: "",
+				"Ask at the lab if you're not sure why. You can upload it again from the app.",
+			].filter(Boolean),
 		},
 		slot_expired: {
 			subject: `Slot missed: ${job.title}`,

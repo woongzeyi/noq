@@ -107,6 +107,31 @@ describe("student and technician notifications", () => {
 		await resetDemo(await login("technician"));
 	});
 
+	it("emails the student when a technician removes their print from the queue, with the reason", async () => {
+		const alice = await loginByEmail("alice@student.monash.edu", outbound);
+		const tech = await login("technician");
+		const job = await submitJob(alice, A1_WHITE({ color: "#00AE42" }), { approveWith: tech });
+		expect(job.status).toBe("queued");
+		outbound.length = 0;
+		expect(
+			(await tech.post(`/jobs/${job.id}/cancel`, { reason: "No green filament this week" })).status,
+		).toBe(200);
+		expect((await alice.get(`/jobs/${job.id}`)).data.job.status).toBe("cancelled");
+		await new Promise((r) => setTimeout(r, 50));
+		const mail = outbound
+			.map((o) => o.body as any)
+			.find((m) => /^Removed from the queue/.test(m.subject));
+		expect(mail.to).toEqual(["alice@student.monash.edu"]);
+		expect(mail.text).toContain("Reason: No green filament this week");
+
+		// Withdrawing your own print sends nothing.
+		const own = await submitJob(alice, A1_WHITE({ color: "#00AE42" }), { approveWith: tech });
+		outbound.length = 0;
+		expect((await alice.post(`/jobs/${own.id}/cancel`)).status).toBe(200);
+		await new Promise((r) => setTimeout(r, 50));
+		expect(outbound.filter((o) => /agentmail/.test(o.url))).toHaveLength(0);
+	});
+
 	it("emails a real student about each step, with the plate preview", async () => {
 		const alice = await loginByEmail("alice@student.monash.edu", outbound);
 		const job = await submitJob(alice, A1_WHITE());
