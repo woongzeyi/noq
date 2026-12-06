@@ -123,8 +123,8 @@ function NeedsYou() {
 								{j.ownerName} · {what}
 							</div>
 						</Link>
+						{/* Includes the X to cancel. */}
 						<JobActions job={j} isOwner={false} isTech onChange={reload} />
-						<TechCancel job={j} onDone={reload} />
 					</div>
 				))}
 			</div>
