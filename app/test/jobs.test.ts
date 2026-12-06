@@ -215,14 +215,35 @@ describe("limits and queue order", () => {
 		expect(third.data.error).toMatch(/limit is 2/);
 	});
 
-	it("counts an unsubmitted upload towards the limit, but only for an hour", async () => {
+	it("doesn't count unsubmitted uploads towards the limit of waiting prints", async () => {
+		// The limit is 2 waiting prints. Uploads that were never submitted don't use it up.
+		for (let i = 0; i < 3; i++) expect((await alice.upload(A1_WHITE())).status).toBe(200);
 		await submitJob(alice, A1_WHITE());
-		const draft = await alice.upload(A1_WHITE());
-		expect(draft.status).toBe(200);
-		expect((await alice.upload(A1_WHITE())).status).toBe(429);
-		await env.DB.prepare(`UPDATE jobs SET created_at = created_at - 3600001 WHERE id = ?`)
-			.bind(draft.data.job.id)
+		await submitJob(alice, A1_WHITE());
+		// Two waiting: a further upload is refused up front, since it couldn't be submitted.
+		const refused = await alice.upload(A1_WHITE());
+		expect(refused.status).toBe(429);
+		expect(refused.data.error).toMatch(/^You already have 2 prints waiting\./);
+	});
+
+	it("caps uploads at 20 an hour per student", async () => {
+		const first = (await alice.upload(A1_WHITE())).data.job.id;
+		// 19 more uploads in the last hour, copied from the first.
+		await env.DB.prepare(
+			`INSERT INTO jobs (id, user_id, title, filename, file_key, preview_key, size_bytes, plate_index, est_seconds,
+			   est_grams, material, color_hex, printer_model, filaments, ai, status, created_at, updated_at)
+			 SELECT 'old_' || n.value, user_id, title, filename, file_key, preview_key, size_bytes, plate_index, est_seconds,
+			   est_grams, material, color_hex, printer_model, filaments, ai, status, created_at, updated_at
+			 FROM jobs, json_each('[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]') AS n WHERE jobs.id = ?`,
+		)
+			.bind(first)
 			.run();
+		const capped = await alice.upload(A1_WHITE());
+		expect(capped.status).toBe(429);
+		expect(capped.data.error).toMatch(/uploaded 20 files in the last hour/);
+		await env.DB.prepare(
+			`UPDATE jobs SET created_at = created_at - 3600000 WHERE id LIKE 'old_%'`,
+		).run();
 		expect((await alice.upload(A1_WHITE())).status).toBe(200);
 	});
 
