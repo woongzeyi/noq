@@ -3,8 +3,17 @@
 import { Hono } from "hono";
 import { DEMO_USERS, emailAllowed, isDemo, requireTech, toUser, type AppEnv } from "../auth.ts";
 import { now, randomToken, type UserRow } from "../db.ts";
-import { telegram, telegramConfigured } from "../notify.ts";
+import {
+	esc,
+	manualRunningButtons,
+	telegram,
+	telegramConfigured,
+	tgText,
+	type TgButton,
+} from "../notify.ts";
+import { rememberWebhook, setTelegramWebhook, webhookUrl } from "../telegram-webhook.ts";
 import { ctxOf } from "./ctx.ts";
+import { clearBed, finishJob, handOver, startPrinting } from "../scheduler.ts";
 import { approveJob, rejectJob } from "./jobs.ts";
 
 export const tg = new Hono<AppEnv>();
@@ -29,22 +38,18 @@ tg.post("/unlink", requireTech, async (c) => {
 	return c.json({ ok: true });
 });
 
-/** Points the bot's webhook at this deployment. Run once after deploying. */
+/** Points the bot's webhook at this site by hand. Sites do this themselves (telegram-webhook.ts); this is the fallback. */
 tg.post("/setup", requireTech, async (c) => {
 	if (!telegramConfigured(c.env) || !c.env.TELEGRAM_WEBHOOK_SECRET)
 		return c.json(
 			{ error: "Set the TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET secrets first." },
 			503,
 		);
-	const url = `${c.get("appUrl")}/api/telegram/webhook`;
-	const r = await telegram(c.env, "setWebhook", {
-		url,
-		secret_token: c.env.TELEGRAM_WEBHOOK_SECRET,
-		allowed_updates: ["message", "callback_query"],
-	});
-	return r
-		? c.json({ ok: true, url })
-		: c.json({ error: "Telegram rejected the webhook. Check the bot token." }, 502);
+	const url = webhookUrl(c.env) ?? `${c.get("appUrl")}/api/telegram/webhook`;
+	if (!(await setTelegramWebhook(c.env, url)))
+		return c.json({ error: "Telegram rejected the webhook. Check the bot token." }, 502);
+	await rememberWebhook(c.env, url);
+	return c.json({ ok: true, url });
 });
 
 type Update = {
@@ -52,7 +57,7 @@ type Update = {
 	callback_query?: {
 		id: string;
 		data?: string;
-		message?: { chat: { id: number } };
+		message?: { chat: { id: number }; message_id: number };
 		from: { id: number };
 	};
 };
@@ -83,18 +88,30 @@ tg.post("/webhook", async (c) => {
 					.first<UserRow>();
 				await telegram(c.env, "sendMessage", {
 					chat_id: chatId,
-					text: `Linked to ${toUser(user!).name}. New print requests will arrive here with Approve and Reject buttons.`,
+					text: tgText(
+						c.env,
+						`Linked to ${esc(toUser(user!).name)}. New print requests will arrive here with Approve and Reject buttons.`,
+					),
+					parse_mode: "HTML",
 				});
 			} else {
 				await telegram(c.env, "sendMessage", {
 					chat_id: chatId,
-					text: "That link has expired. Get a new one from the web app (Settings → Telegram).",
+					text: tgText(
+						c.env,
+						"That link has expired. Get a new one from the web app (Settings → Telegram).",
+					),
+					parse_mode: "HTML",
 				});
 			}
 		} else {
 			await telegram(c.env, "sendMessage", {
 				chat_id: chatId,
-				text: "Hi! Link this chat from the web app: Settings → Telegram → Link Telegram.",
+				text: tgText(
+					c.env,
+					"Hi! Link this chat from the web app: Settings → Telegram → Link Telegram.",
+				),
+				parse_mode: "HTML",
 			});
 		}
 		return c.json({ ok: true });
@@ -124,13 +141,54 @@ tg.post("/webhook", async (c) => {
 		}
 		const [action, jobId] = cq.data.split(":");
 		const ctx = ctxOf(c);
+		/** Swap the buttons on the message that was tapped (other technicians' copies answer "already done"). */
+		const setButtons = (rows: TgButton[][]) =>
+			telegram(c.env, "editMessageReplyMarkup", {
+				chat_id: chatId,
+				message_id: cq.message!.message_id,
+				reply_markup: { inline_keyboard: rows },
+			});
 		let ok = false;
-		if (action === "approve" && jobId) ok = await approveJob(c, ctx, jobId, tech.id, tech.name);
-		if (action === "reject" && jobId) ok = await rejectJob(c, ctx, jobId, tech.name, "");
-		await telegram(c.env, "answerCallbackQuery", {
-			callback_query_id: cq.id,
-			text: ok ? (action === "approve" ? "Approved ✅" : "Rejected ❌") : "Already decided.",
-		});
+		let answer = "Already decided.";
+		if (action === "approve" && jobId) {
+			ok = await approveJob(c, ctx, jobId, tech.id, tech.name);
+			if (ok) answer = "Approved ✅";
+		} else if (action === "reject" && jobId) {
+			ok = await rejectJob(c, ctx, jobId, tech.name, "");
+			if (ok) answer = "Rejected ❌";
+		} else if (action === "collect" && jobId) {
+			// From "Ready to collect" (handed over straight away) or from a held print.
+			ok =
+				(await clearBed(ctx, jobId, tech.id, true)) ||
+				(await handOver(ctx, jobId, tech.id, tech.name));
+			answer = ok ? "Handed to the student 🤝" : "Already done.";
+			if (ok) await setButtons([]);
+		} else if ((action === "started" || action === "finished") && jobId) {
+			// Manual printers only: auto and simulated printers report for themselves.
+			const job = await c.env.DB.prepare(
+				`SELECT j.status, p.mode FROM jobs j JOIN printers p ON p.id = j.printer_id WHERE j.id = ?`,
+			)
+				.bind(jobId)
+				.first<{ status: string; mode: string }>();
+			const manual = job && (job.mode === "tech_manual" || job.mode === "student_self");
+			if (manual && action === "started") {
+				ok = await startPrinting(ctx, jobId, `marked by ${tech.name}`);
+				answer = ok ? "Marked as printing ▶️" : "It isn't waiting to start any more.";
+				if (ok) await setButtons(manualRunningButtons(jobId, c.get("appUrl")));
+			} else if (manual && action === "finished" && job.status === "printing") {
+				ok = await finishJob(ctx, jobId, "done", 1);
+				answer = ok ? "Marked as finished ✅" : "Already done.";
+				if (ok) await setButtons([]);
+			} else answer = "Already done.";
+		} else if (action === "hold" && jobId) {
+			ok = await clearBed(ctx, jobId, tech.id);
+			answer = ok
+				? "Printer freed. The student is emailed to pick it up at the lab."
+				: "Already done.";
+			if (ok)
+				await setButtons([[{ text: "🤝 Handed to student", callback_data: `collect:${jobId}` }]]);
+		}
+		await telegram(c.env, "answerCallbackQuery", { callback_query_id: cq.id, text: answer });
 	}
 	return c.json({ ok: true });
 });
