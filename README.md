@@ -76,8 +76,8 @@ Plain settings are in `app/cloudflare.config.ts` under `env`:
 
 | Setting | What it does |
 | --- | --- |
-| `DEMO_MODE` | Demo logins (the **Demo** button, bottom right), sample files, the seeded simulated printers and the demo reset button. Set automatically: on for local dev, staging and branch sites, off on the live site. Before live goes demo-off, set `EMAIL_FROM` and `TECHNICIAN_EMAILS`, or nobody can sign in there. |
-| `EMAIL_FROM` | Sender address on a domain onboarded to Cloudflare Email Service. Empty means emails are only logged (and in demo mode the sign-in link is shown on screen). |
+| `DEMO_MODE` | Demo logins (the **Demo** button, bottom right), sample files, the seeded simulated printers and the demo reset button. Set automatically: on for local dev, staging and branch sites, off on the live site. Before live goes demo-off, give it the `AGENTMAIL_API_KEY` secret and set `TECHNICIAN_EMAILS`, or nobody can sign in there. |
+| `EMAIL_FROM` | The address emails come from: the AgentMail inbox `gweetah@agentmail.to`. Emails go out only where the `AGENTMAIL_API_KEY` secret is set; elsewhere they're only logged, and in demo mode the sign-in link is shown on screen. Demo accounts (`@demo.local`) are never emailed. |
 | `TECHNICIAN_EMAILS` | Comma-separated emails that become lab technicians when they sign in. |
 | `ALLOWED_EMAIL_DOMAIN` | Only allow sign-ins from this domain (technician emails are always allowed). |
 | `ILMU_API_BASE`, `ILMU_MODEL` | ILMU's OpenAI-compatible endpoint (`https://api.ilmu.ai/v1`) and model (`ilmu-glm-5.3-flash`) for the AI pre-print check. Used only when the `ILMU_API_KEY` secret is set; without it the check uses rules only. |
@@ -90,9 +90,20 @@ cd app
 read -rs V && npx cf workers secrets update TELEGRAM_BOT_TOKEN --worker jom-bina --type secret_text --text "$V"       # from @BotFather
 read -rs V && npx cf workers secrets update TELEGRAM_WEBHOOK_SECRET --worker jom-bina --type secret_text --text "$V"  # any long random string
 read -rs V && npx cf workers secrets update ILMU_API_KEY --worker jom-bina --type secret_text --text "$V"
+read -rs V && npx cf workers secrets update AGENTMAIL_API_KEY --worker jom-bina --type secret_text --text "$V"  # AgentMail console → API keys
 ```
 
 Each `read -rs V` waits for you to paste the value without showing it, so it doesn't end up on screen or in your shell history. Secrets survive later deploys.
+
+These commands set secrets on the **live site only**. Staging and branch sites don't share them: each site keeps its own, and keeps them through later pushes. To give one site its secrets, put them in `app/.dev.vars` (git-ignored, one `NAME=value` per line), check out that branch, and deploy it by hand with the file:
+
+```sh
+cd app
+npx cf d1 list --name jom-bina-<branch>-db        # copy the uuid (skip for staging)
+BRANCH_DB_NAME=jom-bina-<branch>-db BRANCH_DB_ID=<uuid> npx cf previews deploy --secrets-file .dev.vars
+```
+
+**Email** is sent through [AgentMail](https://agentmail.to)'s free plan: 3,000 emails a month, at most 100 a day, with an AgentMail footer. Cloudflare's own email would need a domain and the Workers Paid plan. With a domain of our own, the app can use [Resend](https://resend.com) instead: set the `RESEND_API_KEY` secret and an `EMAIL_FROM` on that domain. Don't use free DigitalPlat domains (`dpdns.org`, `us.kg`, `qzz.io` and the rest): Spamhaus blocks those zones, so mail from them gets rejected.
 
 ### Telegram setup (once)
 
@@ -102,7 +113,7 @@ Each `read -rs V` waits for you to paste the value without showing it, so it doe
 
 ### Going live at the makerspace
 
-1. Set up `EMAIL_FROM`, fill in `TECHNICIAN_EMAILS` (and `ALLOWED_EMAIL_DOMAIN`), and deploy. Demo mode is already off on the live site, so sign-in emails must work.
+1. Give the live site the `AGENTMAIL_API_KEY` secret, fill in `TECHNICIAN_EMAILS` (and `ALLOWED_EMAIL_DOMAIN`), and deploy. Demo mode is already off on the live site, so sign-in emails must work.
 2. Sign in as the technician. Add the real printers and spools, and load each spool onto its printer.
 3. Pick each printer's mode under **Printers → Settings**:
    - **Automatic**: needs the bridge (below) and campus approval to connect the printers.

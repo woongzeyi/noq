@@ -42,6 +42,6 @@ Tick items off here as they're done.
 
 ## Known gaps (not blocking the demo)
 
-- **Student emails** need a domain on Cloudflare Email Service. Without one, students only see updates on the website, and on the demo site the sign-in link appears on screen.
+- **Student emails** go through AgentMail's free plan (100 a day, with an AgentMail footer). So far only the `feature-completion` branch site has the key; the live site and staging need `AGENTMAIL_API_KEY` set ([README → Configuration](README.md#configuration)).
 - **The bridge** has never run against a real printer.
 - **There are no automated tests.** Everything was checked by hand.
