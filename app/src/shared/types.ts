@@ -13,7 +13,7 @@ export interface User {
 }
 
 /** How a printer gets its jobs started. See docs/PROJECT.md section 5.3. */
-export type PrinterMode = "auto" | "tech_manual" | "student_self" | "simulated" | "collection_test";
+export type PrinterMode = "auto" | "tech_manual" | "student_self" | "simulated";
 
 export type PrinterStatus =
 	| "idle" // free; can take a job if the bed is clear
@@ -31,6 +31,8 @@ export interface Printer {
 	bedClear: boolean;
 	currentJobId: string | null;
 	spool: Spool | null;
+	/** Set by a lab-wide mode change while this printer was busy; applied when its print ends. */
+	pendingMode: PrinterMode | null;
 	lastSeenAt: number | null; // auto mode: last status from the bridge
 	usageSeconds7d: number;
 	currentJob: JobSummary | null;
@@ -57,14 +59,20 @@ export type JobStatus =
 	| "slot_offered" // student_self: student must start it within the slot window
 	| "printing"
 	| "done" // finished; waiting for collection
+	| "held" // a technician took it off the plate; waiting at the lab for the student to pick it up
 	| "collected"
 	| "failed"
 	| "cancelled";
 
 export interface AiCheck {
 	source: "ilmu" | "rules";
+	/** Written for the lab technician: what to weigh before approving. */
 	summary: string;
 	warnings: string[];
+	/** The same check written for the student who uploaded it. Stored, then shown only to students. */
+	forStudent?: { summary: string; warnings: string[] };
+	/** The rules are showing and ILMU's version is still on its way. */
+	pending?: boolean;
 }
 
 export interface FilamentUse {
@@ -96,6 +104,8 @@ export interface JobSummary {
 	/** Model of the assigned printer (e.g. "A1 mini"), shown with the name once assigned. */
 	printerModelName: string | null;
 	queuePosition: number | null; // 1-based position among queued jobs
+	/** Queued jobs only: why it hasn't started, e.g. no spool of its colour. Null when it's just waiting its turn. */
+	waitingFor: string | null;
 	priority: number;
 	/** True while a technician "Top" boost is active (it can be undone back to the old spot). */
 	wasBoosted: boolean;
@@ -129,8 +139,15 @@ export interface Settings {
 	slotWindowMinutes: number; // student self-print: time to start the print
 	openingHours: { enabled: boolean; open: string; close: string }; // "08:00", "18:00", Malaysia time
 	simSpeed: number; // simulated printers: how many times faster than real time
-	approvalMode: "every_job"; // "auto-approve small jobs" can be added later
+	/** Ask ILMU for a summary on upload. Off: rule-based warnings only. Every print still needs approval. */
+	aiCheck: boolean;
+	/** Which Telegram alerts technicians get. New print requests always arrive. */
+	techAlerts: Record<TechAlert, boolean>;
+	/** "Print again" after a failure goes back to a technician for approval instead of straight into the queue. */
+	retryNeedsApproval: boolean;
 }
+
+export type TechAlert = "manualStart" | "done" | "failed" | "lowFilament";
 
 export interface UsageStats {
 	perPrinter: { printerId: string; name: string; seconds7d: number; grams7d: number }[];
