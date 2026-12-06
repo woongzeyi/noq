@@ -1155,6 +1155,10 @@ export function TechSettings({
 								["done", "Ready to collect"],
 								["failed", "A print failed"],
 								["lowFilament", "Low filament"],
+								[
+									"printerProblem",
+									"Printer problems (Automatic: paused, couldn't start, bridge laptop gone quiet)",
+								],
 							] as const
 						).map(([k, label]) => (
 							<label key={k} className="field checkbox">

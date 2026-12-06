@@ -147,7 +147,7 @@ export interface Settings {
 	retryNeedsApproval: boolean;
 }
 
-export type TechAlert = "manualStart" | "done" | "failed" | "lowFilament";
+export type TechAlert = "manualStart" | "done" | "failed" | "lowFilament" | "printerProblem";
 
 export interface UsageStats {
 	perPrinter: { printerId: string; name: string; seconds7d: number; grams7d: number }[];

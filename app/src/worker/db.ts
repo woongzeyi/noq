@@ -79,7 +79,13 @@ export const DEFAULT_SETTINGS: Settings = {
 	openingHours: { enabled: false, open: "08:00", close: "18:00" },
 	simSpeed: 60,
 	aiCheck: true,
-	techAlerts: { manualStart: true, done: true, failed: true, lowFilament: true },
+	techAlerts: {
+		manualStart: true,
+		done: true,
+		failed: true,
+		lowFilament: true,
+		printerProblem: true,
+	},
 	retryNeedsApproval: false,
 };
 

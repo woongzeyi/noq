@@ -363,6 +363,159 @@ describe("automatic mode (bridge)", () => {
 		expect(data.commands.map((c: { type: string }) => c.type)).toContain("stop");
 		expect((await getJob(alice, job.id)).status).toBe("cancelled");
 	});
+
+	const commands = async () =>
+		(await bridge("/poll", { printers: [printerId] })).data.commands as {
+			id: string;
+			type: string;
+			jobId: string;
+			title?: string;
+		}[];
+
+	it("hands each command out once, and again only if the bridge never answered", async () => {
+		await bridge("/poll", { printers: [printerId] });
+		const job = await submitJob(alice, A1_WHITE(), { title: "Cube", approveWith: tech });
+		const first = await commands();
+		expect(first).toHaveLength(1);
+		expect(first[0]).toMatchObject({ type: "start", jobId: job.id, title: "Cube" });
+		// The next poll (3 s later, mid-upload) gets nothing.
+		expect(await commands()).toHaveLength(0);
+		// Ten minutes with no answer: the laptop probably died mid-upload, so it goes out again.
+		await env.DB.prepare(`UPDATE bridge_commands SET updated_at = updated_at - 11 * 60000`).run();
+		expect((await commands()).map((c) => c.id)).toEqual([first[0]!.id]);
+	});
+
+	it("ignores a print someone started on the printer's own screen", async () => {
+		await bridge("/poll", { printers: [printerId] });
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await commands();
+		// The printer is running something else (not our job's name), and the bridge lost track.
+		await bridge("/status", {
+			printerId,
+			jobId: null,
+			state: "RUNNING",
+			progress: 50,
+			subtask: "someones_keychain",
+		});
+		expect((await getJob(alice, job.id)).status).toBe("assigned");
+		// Our own print, recognised by its name after a bridge restart.
+		await bridge("/status", {
+			printerId,
+			jobId: null,
+			state: "RUNNING",
+			progress: 20,
+			subtask: `${job.id}.3mf`,
+		});
+		expect(await getJob(alice, job.id)).toMatchObject({ status: "printing", progress: 0.2 });
+	});
+
+	it("tells the technicians once when the printer pauses, and notes when it carries on", async () => {
+		const { outbound } = await import("./setup.ts");
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
+		await bridge("/poll", { printers: [printerId] });
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await bridge("/status", { printerId, jobId: job.id, state: "RUNNING", progress: 10 });
+		outbound.length = 0;
+		const paused = {
+			printerId,
+			jobId: job.id,
+			state: "PAUSE",
+			progress: 12,
+			error: "printer error 07008011",
+		};
+		await bridge("/status", paused);
+		await bridge("/status", paused);
+		await new Promise((r) => setTimeout(r, 80));
+		const alerts = outbound.filter((o) =>
+			/Paused on A1 #1/.test(String((o.body as any)?.caption ?? "")),
+		);
+		expect(alerts).toHaveLength(1);
+		await bridge("/status", { printerId, jobId: job.id, state: "RUNNING", progress: 15 });
+		const events = (await alice.get(`/jobs/${job.id}`)).data.events.map(
+			(e: { message: string }) => e.message,
+		);
+		expect(events.filter((m: string) => /^Paused on A1 #1/.test(m))).toHaveLength(1);
+		expect(events.at(-1)).toBe("Printing again on A1 #1.");
+	});
+
+	it("alerts the technicians when a printer can't start a print", async () => {
+		const { outbound } = await import("./setup.ts");
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
+		await bridge("/poll", { printers: [printerId] });
+		await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		const [start] = await commands();
+		outbound.length = 0;
+		await bridge(`/commands/${start!.id}/result`, {
+			ok: false,
+			error: "No SD card in the printer",
+		});
+		await new Promise((r) => setTimeout(r, 80));
+		const alert = outbound.find((o) =>
+			/start a print on A1 #1/.test(String((o.body as any)?.caption ?? "")),
+		);
+		expect(String((alert!.body as any).caption)).toMatch(/No SD card/);
+	});
+
+	it("tells the printer to stop when a print is cancelled after the bridge took the start", async () => {
+		await bridge("/poll", { printers: [printerId] });
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await commands(); // the bridge has the start
+		expect((await tech.post(`/jobs/${job.id}/cancel`)).status).toBe(200);
+		expect((await commands()).map((c) => c.type)).toEqual(["stop"]);
+		// Not yet handed out: nothing to stop.
+		const other = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		expect(other.status).toBe("assigned");
+		expect((await tech.post(`/jobs/${other.id}/cancel`)).status).toBe(200);
+		expect(await commands()).toEqual([]);
+	});
+
+	it("stops the printer if it turns out to be running a print that was cancelled", async () => {
+		await bridge("/poll", { printers: [printerId] });
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await env.DB.prepare(`UPDATE bridge_commands SET status = 'error'`).run(); // as if never sent
+		await tech.post(`/jobs/${job.id}/cancel`);
+		await bridge("/status", {
+			printerId,
+			jobId: job.id,
+			state: "PREPARE",
+			progress: 0,
+			subtask: `${job.id}.3mf`,
+		});
+		await bridge("/status", {
+			printerId,
+			jobId: job.id,
+			state: "RUNNING",
+			progress: 1,
+			subtask: `${job.id}.3mf`,
+		});
+		expect((await commands()).map((c) => c.type)).toEqual(["stop"]);
+		expect((await getJob(alice, job.id)).status).toBe("cancelled");
+	});
+
+	it("warns once when an automatic printer's bridge goes quiet mid-print", async () => {
+		const { outbound } = await import("./setup.ts");
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
+		await bridge("/poll", { printers: [printerId] });
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		await bridge("/status", { printerId, jobId: job.id, state: "RUNNING", progress: 10 });
+		await env.DB.prepare(`UPDATE printers SET last_seen_at = ? WHERE id = ?`)
+			.bind(Date.now() - 6 * 60_000, printerId)
+			.run();
+		outbound.length = 0;
+		await getJob(alice, job.id); // a request runs the scheduler
+		await getJob(alice, job.id);
+		await new Promise((r) => setTimeout(r, 80));
+		const alerts = outbound.filter((o) =>
+			/Lost touch with A1 #1/.test(String((o.body as any)?.caption ?? "")),
+		);
+		expect(alerts).toHaveLength(1);
+	});
 });
 
 describe("simulated mode and the clock", () => {
