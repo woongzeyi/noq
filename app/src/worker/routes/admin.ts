@@ -85,7 +85,7 @@ admin.patch("/printers/:id", async (c) => {
 		return c.json({ error: "Change the mode when the printer isn't busy." }, 409);
 	let status = p.status;
 	if (b.offline === true) {
-		if (!["idle", "awaiting_clear"].includes(p.status)) return c.json({ error: "Wait for the current print to finish." }, 409);
+		if (!["idle", "awaiting_clear", "offline"].includes(p.status)) return c.json({ error: "Wait for the current print to finish." }, 409);
 		status = "offline";
 	}
 	if (b.offline === false && p.status === "offline") status = p.bed_clear ? "idle" : "awaiting_clear";
