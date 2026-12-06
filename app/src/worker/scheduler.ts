@@ -15,7 +15,12 @@ import {
 	type SpoolRow,
 } from "./db.ts";
 import { colourClose, colourName } from "./colours.ts";
-import { notifyApprovalRequest, notifyStudent, notifyTechnicians } from "./notify.ts";
+import {
+	collectButtons,
+	notifyApprovalRequest,
+	notifyStudent,
+	notifyTechnicians,
+} from "./notify.ts";
 
 export interface Ctx {
 	env: Env;
@@ -471,7 +476,8 @@ export async function finishJob(
 				"done",
 				`Ready to collect: ${job.title}`,
 				jobId,
-				`${printerName ?? "The printer"} finished — the plate can be cleared once it's collected.`,
+				`${printerName ?? "The printer"} finished. Hand it to the student, or take it off the plate to free the printer and keep it at the lab (the student gets an email).`,
+				collectButtons(jobId),
 			),
 		);
 	if (outcome === "failed")

@@ -7,6 +7,7 @@ import {
 	A1_WHITE,
 	type Client,
 	client,
+	fastForward,
 	getJob,
 	login,
 	loginByEmail,
@@ -300,6 +301,51 @@ describe("Telegram bot", () => {
 
 	beforeEach(async () => {
 		await env.DB.prepare(`UPDATE users SET telegram_chat_id = NULL`).run();
+	});
+
+	it("offers Handed to student and Took it off the plate on a finished print, and acts on both", async () => {
+		await env.DB.prepare(
+			`UPDATE users SET telegram_chat_id = '777' WHERE email = 'technician@demo.local'`,
+		).run();
+		const student = await login("student");
+		const tap = (data: string) =>
+			webhook({
+				callback_query: {
+					id: "q",
+					data,
+					message: { chat: { id: 777 }, message_id: 55 },
+					from: { id: 9 },
+				},
+			});
+
+		// First print: taken off the plate, then handed over later.
+		const a = await submitJob(student, A1_WHITE(), { approveWith: tech });
+		outbound.length = 0;
+		await fastForward(a.id);
+		expect((await getJob(student, a.id)).status).toBe("done");
+		await new Promise((r) => setTimeout(r, 50));
+		const alert = sent("sendPhoto").find((m) => /Ready to collect/.test(m.caption));
+		expect(JSON.parse(alert.reply_markup).inline_keyboard[0]).toEqual([
+			{ text: "🤝 Handed to student", callback_data: `collect:${a.id}` },
+			{ text: "📥 Took it off the plate", callback_data: `hold:${a.id}` },
+		]);
+		await tap(`hold:${a.id}`);
+		expect((await getJob(student, a.id)).status).toBe("held");
+		expect(sent("editMessageReplyMarkup").at(-1)).toMatchObject({
+			message_id: 55,
+			reply_markup: { inline_keyboard: [[{ callback_data: `collect:${a.id}` }]] },
+		});
+		await tap(`hold:${a.id}`);
+		expect(sent("answerCallbackQuery").at(-1).text).toBe("Already done.");
+		await tap(`collect:${a.id}`);
+		expect((await getJob(student, a.id)).status).toBe("collected");
+
+		// Second print: handed straight over.
+		const b = await submitJob(student, A1_WHITE(), { approveWith: tech });
+		await fastForward(b.id);
+		await getJob(student, b.id);
+		await tap(`collect:${b.id}`);
+		expect((await getJob(student, b.id)).status).toBe("collected");
 	});
 
 	it("ignores requests without the webhook secret", async () => {
