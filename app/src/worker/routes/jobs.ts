@@ -34,8 +34,8 @@ import { audienceOf, ctxOf } from "./ctx.ts";
 import type { AiCheck, JobEvent } from "../../shared/types.ts";
 
 const MAX_UPLOAD = 60 * 1024 * 1024;
-/** How long an unsubmitted upload counts towards the per-student limit. */
-const DRAFT_COUNTS_MS = 60 * 60_000;
+/** Uploads a student can make in an hour, submitted or not. */
+const UPLOADS_PER_HOUR = 20;
 
 export const jobs = new Hono<AppEnv>();
 jobs.use(requireUser);
@@ -53,23 +53,22 @@ jobs.post("/upload", async (c) => {
 	if (file.size > MAX_UPLOAD) return c.json({ error: "File is larger than 60 MB." }, 400);
 
 	const settings = await getSettings(c.env.DB);
-	const limit = user.role === "technician" ? Infinity : settings.maxQueuedPerUser;
-	// The per-student limit covers uploads (drafts), submissions and retries alike. Drafts count only for an
-	// hour: students can't see or delete them, so an abandoned upload mustn't block them for good.
-	const draftsSince = now() - DRAFT_COUNTS_MS;
-	const inProgress = await c.env.DB.prepare(
-		`SELECT COUNT(*) AS n FROM jobs
-		 WHERE user_id = ? AND (status IN ('pending_approval','queued') OR (status = 'draft' AND created_at > ?))`,
+	const isTech = user.role === "technician";
+	// Unsubmitted uploads don't count toward the waiting limit: students can't see them, and the limit is
+	// enforced again on submit. Uploading is refused early only when the student couldn't submit anyway.
+	const waiting = await c.env.DB.prepare(
+		`SELECT COUNT(*) AS n FROM jobs WHERE user_id = ? AND status IN ('pending_approval','queued')`,
 	)
-		.bind(user.id, draftsSince)
+		.bind(user.id)
 		.first<{ n: number }>();
-	if ((inProgress?.n ?? 0) >= limit)
+	if (!isTech && (waiting?.n ?? 0) >= settings.maxQueuedPerUser)
 		return c.json(
 			{
-				error: `You already have ${inProgress!.n} print${inProgress!.n === 1 ? "" : "s"} uploaded or waiting. The limit is ${settings.maxQueuedPerUser}; submit or withdraw one before adding another, or wait an hour for an unsubmitted upload to stop counting.`,
+				error: `You already have ${waiting!.n} print${waiting!.n === 1 ? "" : "s"} waiting. The limit is ${settings.maxQueuedPerUser}; you can add another once one of them starts printing, or withdraw one from My prints.`,
 			},
 			429,
 		);
+	const uploadsSince = now() - 60 * 60_000;
 
 	const bytes = new Uint8Array(await file.arrayBuffer());
 	let parsed;
@@ -99,14 +98,13 @@ jobs.post("/upload", async (c) => {
 		0,
 		80,
 	);
-	// The count check is part of the INSERT so two concurrent uploads can't both pass the
-	// earlier friendly check and exceed the limit.
+	// A cap on uploads per hour (checked inside the INSERT, so parallel uploads can't slip past) stops
+	// anyone filling storage or the ILMU allowance.
 	const inserted = await c.env.DB.prepare(
 		`INSERT INTO jobs (id, user_id, title, filename, file_key, preview_key, size_bytes, plate_index, est_seconds, est_grams,
 		   material, color_hex, printer_model, filaments, ai, status, created_at, updated_at)
 		 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, 'draft', ?16, ?17
-		 WHERE (SELECT COUNT(*) FROM jobs
-		        WHERE user_id = ?2 AND (status IN ('pending_approval','queued') OR (status = 'draft' AND created_at > ?19))) < ?18`,
+		 WHERE (SELECT COUNT(*) FROM jobs WHERE user_id = ?2 AND created_at > ?19) < ?18`,
 	)
 		.bind(
 			id,
@@ -126,14 +124,14 @@ jobs.post("/upload", async (c) => {
 			JSON.stringify(ai),
 			t,
 			t,
-			user.role === "technician" ? Number.MAX_SAFE_INTEGER : settings.maxQueuedPerUser,
-			draftsSince,
+			isTech ? Number.MAX_SAFE_INTEGER : UPLOADS_PER_HOUR,
+			uploadsSince,
 		)
 		.run();
 	if (!inserted.meta.changes)
 		return c.json(
 			{
-				error: `The per-student limit is ${settings.maxQueuedPerUser} uploads/waits. Finish or withdraw one first.`,
+				error: `You've uploaded ${UPLOADS_PER_HOUR} files in the last hour. Please wait a little before uploading another.`,
 			},
 			429,
 		);
