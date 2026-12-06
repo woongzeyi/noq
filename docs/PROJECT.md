@@ -2,7 +2,7 @@
 
 Working name: `jom-bina` (the repo name). Product name still open, see [Open questions](#open-questions).
 
-Status (5 Dec 2026): first draft built (see the [README](../README.md)). Everything in section 7 works locally against simulated printers, including all four print modes. Not yet done: deployment, real Telegram and email delivery (they need the bot token and a sender domain), the ILMU API (needs its docs and a key), and testing the bridge on a real A1.
+Status (6 Dec 2026): everything in section 7 is built and deployed to staging, with 90 automated tests. Telegram approval, student emails (through AgentMail) and the ILMU check have been tried for real. Not yet done: testing the bridge on a real A1, checking the parser against a real Bambu Studio export, and setting up the live site with real accounts and printers (see [TODO.md](../TODO.md)).
 
 ---
 
@@ -73,7 +73,7 @@ Dropped: the "advanced notepad" idea. **The scheduler is the only project.**
 ┌──────────────── Cloudflare (public) ────────────────┐
 │  React frontend  ──►  Worker API (TypeScript)        │
 │                        │      │      │      │        │
-│                       D1     R2   Email  Telegram    │
+│                       D1     R2 AgentMail Telegram   │
 │                    (SQLite)(3MF) (login, (technician │
 │                                students) bot)        │
 │                        │                             │
@@ -90,7 +90,7 @@ Dropped: the "advanced notepad" idea. **The scheduler is the only project.**
                  (LAN mode + Developer mode)
 ```
 
-- **Web app:** Cloudflare Workers (TypeScript) with a React frontend, D1 for data, R2 for 3MF files, Cloudflare Email for magic links and student emails, and a Telegram bot for the technician. **Deployed from day one** (section 8).
+- **Web app:** Cloudflare Workers (TypeScript) with a React frontend, D1 for data, R2 for 3MF files, [AgentMail](https://agentmail.to) for magic links and student emails (Cloudflare's own email needs a domain and a paid plan), and a Telegram bot for the technician. **Deployed from day one** (section 8).
 - **Bridge agent:** a Python process on a laptop on the makerspace network. It connects **out** to the cloud API, so uni firewalls and NAT don't matter. It takes dispatch commands, uploads the file, starts the print and reports status back. Only needed in auto mode.
 
 ### 5.3 Print modes
@@ -149,12 +149,12 @@ submitted ─► pending_approval ─► queued ─► (slot_offered) ─► pri
 
 ### 5.8 Accounts and notifications
 
-- **Login:** email magic link for both roles. Can be limited to the uni email domain. The technician role is given by email address.
+- **Login:** email magic link for both roles, only for `@student.monash.edu` and `@monash.edu` addresses. The technician role is given by email address (`TECHNICIAN_EMAILS`). On first sign-in the user confirms their name, which technicians see on every job.
 - The **playtest deployment** has a "demo login" button (student or technician) so judges can start straight away.
 
 | Who | Channels | Messages |
 | --- | --- | --- |
-| Lab technician | **Telegram** + website | New job to approve, with buttons. Failures. Low filament |
+| Lab technician | **Telegram** + website | New job to approve, with buttons. Ready to collect. Failures. Low filament |
 | Student | **Email** + website | Approved or rejected. Slot offered (self-print). Printing. Ready to collect. Failed |
 
 Every job-related message includes the **plate preview** (section 5.9).
@@ -208,7 +208,7 @@ Every job shows **an image of the print on the build plate**, wherever the job a
 
 | Day | Who | What |
 | --- | --- | --- |
-| **Sat 5 Dec** (today) | Ze Yi | First draft: repo, Cloudflare project, D1 schema, 3MF parser, queue and scheduler, simulator, basic UI. **First deployment today**, with a deploy script and README steps so anyone can redeploy. |
+| **Sat 5 Dec** | Ze Yi | First draft: repo, Cloudflare project, D1 schema, 3MF parser, queue and scheduler, simulator, basic UI. **First deployment today**, with a deploy script and README steps so anyone can redeploy. |
 | **Sun 6 Dec** | Rainbow | Check and improve the features. Redeploy each change. |
 | **Mon 7 Dec** | Jing Wen + Joelton | Production setup (real data, Telegram bot, printer mode depending on campus approval), the **demo video** (interview, product use, feedback) and the real-use proof. **Code freeze at 23:59.** |
 | **Tue 8 Dec** (by 12:00) | All | Submit: README, demo video, real-use proof. No new code commits. |
@@ -228,7 +228,7 @@ Waiting on someone:
 | The technician is too busy to approve quickly | One-tap Telegram approval with the AI summary. Later: an auto-approve setting for small jobs. |
 | Students forget to tap Started, Done or Collected (manual modes) | Reminders, and no-shows release their slot. The technician can override any status. |
 | Hand-over between people (draft → Rainbow → Jing Wen + Joelton) | Deploy from day one. README with setup and deploy steps. Seed data script. |
-| The 3MF estimate differs from actual use | Accept it for the MVP. Later: let the technician weigh a spool to correct drift. |
+| The 3MF estimate differs from actual use | The technician weighs a spool and corrects its grams on the Filament page. |
 | Commit-window rule (1 to 7 Dec) | Freeze code at the end of 7 Dec. |
 
 ## Open questions
@@ -238,5 +238,4 @@ Waiting on someone:
 - **Campus approval** for printer connection.
 - **Official T&Cs:** confirm the scoring weights, the commit-window rule, the real-use proof format, and whether the ILMU API or ILMUcode must be used.
 - Which printers exist exactly (how many A1 vs A1 mini) and their serials and LAN access codes. **Store the access codes and the Telegram bot token as secrets. Never commit them.**
-- Uni email domain for limiting logins.
 - Default per-user limit and slot start window length. Ask the technician.
