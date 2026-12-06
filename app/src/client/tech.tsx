@@ -654,6 +654,8 @@ export function Queue() {
 		await post(`/jobs/${j.id}/priority`, { action });
 		reload();
 	};
+	const [removing, setRemoving] = useState<string | null>(null);
+	const [reason, setReason] = useState("");
 	return (
 		<div className="page">
 			<header className="page-head">
@@ -698,7 +700,39 @@ export function Queue() {
 								<ActionButton kind="ghost" onClick={move(j, "down")}>
 									↓
 								</ActionButton>
+								<button
+									className="btn btn-ghost"
+									aria-expanded={removing === j.id}
+									onClick={() => (setRemoving(removing === j.id ? null : j.id), setReason(""))}
+								>
+									Remove…
+								</button>
 							</div>
+							{removing === j.id && (
+								<div className="actions remove-row">
+									<input
+										className="grow"
+										autoFocus
+										placeholder="Reason for the student (optional), e.g. no green filament this week"
+										value={reason}
+										onChange={(e) => setReason(e.target.value)}
+									/>
+									<ActionButton
+										kind="danger"
+										onClick={async () => {
+											await post(`/jobs/${j.id}/cancel`, { reason });
+											toast(`Removed. ${j.ownerName} gets an email.`);
+											setRemoving(null);
+											reload();
+										}}
+									>
+										Remove from queue
+									</ActionButton>
+									<button className="btn btn-ghost" onClick={() => setRemoving(null)}>
+										Back
+									</button>
+								</div>
+							)}
 						</div>
 					))}
 				</div>
