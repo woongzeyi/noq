@@ -43,8 +43,7 @@ Tick items off here as they're done.
 
 ## Known gaps (not blocking the demo)
 
-- **Keys:** neither staging nor live has the `AGENTMAIL_API_KEY` or `ILMU_API_KEY` secret yet, so there emails are only logged and the pre-print check uses rules only. Live has no Telegram secrets either ([README → Configuration](README.md#configuration)). Emails use AgentMail's free plan: 100 a day, with an AgentMail footer.
+- **Keys:** staging and live use the same `AGENTMAIL_API_KEY` and `ILMU_API_KEY`; branch sites get no keys, so there emails are only logged and the pre-print check uses rules only. Live has no Telegram secrets yet ([README → Configuration](README.md#configuration)). Emails use AgentMail's free plan: 100 a day, with an AgentMail footer.
 - **Product name** is still "Makerspace Printing" (`APP_NAME` in `app/src/client/lib.tsx`, the email sender name in `app/src/worker/notify.ts`, and `app/index.html`).
-- **Auto-approve for small jobs** isn't built; every print needs a technician's OK.
 - **The bridge** has never run against a real printer.
 - **Automated tests** cover the API, scheduler, file parsing, emails and Telegram (`cd app && npm test`, see [app/test/README.md](app/test/README.md)). The React screens are still checked by hand.

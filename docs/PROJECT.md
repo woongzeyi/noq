@@ -125,7 +125,7 @@ submitted ─► pending_approval ─► queued ─► (slot_offered) ─► pri
 
 1. **Submit:** the student drags in a **sliced Bambu Studio `.3mf`**. We parse `Metadata/slice_info.config` for the estimated **grams**, **print time**, filament **type and colour**, and the printer model it was sliced for. We also pull out the **plate preview image** (section 5.9). Files that aren't sliced are rejected with a "slice it in Bambu Studio first" message.
 2. **AI pre-print check:** the ILMU API looks at the parsed settings and gives warnings and a short summary, e.g. very long time, material not in stock, sliced for the wrong printer, odd settings. The technician sees this next to the approval buttons so they can decide faster. It only gives advice; it never blocks.
-3. **Approval:** **every job needs approval by default.** The technician gets a Telegram message (file summary, grams, time, AI notes) with **Approve** and **Reject** buttons, and the same on the website. An "auto-approve small jobs" setting can come later.
+3. **Approval:** **every job needs approval by default.** The technician gets a Telegram message (file summary, grams, time, AI notes) with **Approve** and **Reject** buttons, and the same on the website. There is no auto-approve, not even for small jobs (team decision, 7 Dec).
 4. **Queue → print:** when a matching printer is free and its bed is clear, the scheduler assigns the job (section 5.6). Auto mode starts it straight away. Manual modes tell the technician or offer the student a slot.
 5. **Done:** a "ready to collect" email and web notice go to the owner.
 6. **Collected:** **the owner marks it collected themselves** (the technician can also do it). No other student can. In auto mode, this also confirms the **bed is clear**, which is what lets the next job start. The A1 can't clear its own bed.
@@ -225,7 +225,7 @@ Waiting on someone:
 | Approval comes late (e.g. Monday) | Simulated mode keeps the full flow working. Switching a printer's mode is a setting, not a code change. |
 | The uni network blocks the laptop from the printer (client isolation) | Try a phone hotspot or a small router that both the laptop and the A1 join. |
 | Bambu firmware changes break third-party LAN control | Check the firmware version early. Fall back to a manual mode. |
-| The technician is too busy to approve quickly | One-tap Telegram approval with the AI summary. Later: an auto-approve setting for small jobs. |
+| The technician is too busy to approve quickly | One-tap Telegram approval with the AI summary. |
 | Students forget to tap Started, Done or Collected (manual modes) | Reminders, and no-shows release their slot. The technician can override any status. |
 | Hand-over between people (draft → Rainbow → Jing Wen + Joelton) | Deploy from day one. README with setup and deploy steps. Seed data script. |
 | The 3MF estimate differs from actual use | The technician weighs a spool and corrects its grams on the Filament page. |

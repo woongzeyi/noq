@@ -3,7 +3,7 @@
 import { Hono } from "hono";
 import { DEMO_USERS, emailAllowed, isDemo, requireTech, toUser, type AppEnv } from "../auth.ts";
 import { now, randomToken, type UserRow } from "../db.ts";
-import { telegram, telegramConfigured } from "../notify.ts";
+import { esc, telegram, telegramConfigured, tgText } from "../notify.ts";
 import { ctxOf } from "./ctx.ts";
 import { approveJob, rejectJob } from "./jobs.ts";
 
@@ -83,18 +83,30 @@ tg.post("/webhook", async (c) => {
 					.first<UserRow>();
 				await telegram(c.env, "sendMessage", {
 					chat_id: chatId,
-					text: `Linked to ${toUser(user!).name}. New print requests will arrive here with Approve and Reject buttons.`,
+					text: tgText(
+						c.env,
+						`Linked to ${esc(toUser(user!).name)}. New print requests will arrive here with Approve and Reject buttons.`,
+					),
+					parse_mode: "HTML",
 				});
 			} else {
 				await telegram(c.env, "sendMessage", {
 					chat_id: chatId,
-					text: "That link has expired. Get a new one from the web app (Settings → Telegram).",
+					text: tgText(
+						c.env,
+						"That link has expired. Get a new one from the web app (Settings → Telegram).",
+					),
+					parse_mode: "HTML",
 				});
 			}
 		} else {
 			await telegram(c.env, "sendMessage", {
 				chat_id: chatId,
-				text: "Hi! Link this chat from the web app: Settings → Telegram → Link Telegram.",
+				text: tgText(
+					c.env,
+					"Hi! Link this chat from the web app: Settings → Telegram → Link Telegram.",
+				),
+				parse_mode: "HTML",
 			});
 		}
 		return c.json({ ok: true });
