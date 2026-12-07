@@ -1,5 +1,5 @@
 // Notifications: Telegram and/or email for technicians (each chooses), email for students.
-// All include the plate preview (docs/PROJECT.md section 5.9).
+// All include the plate preview (docs/DESIGN.md section 9).
 
 import type { TechAlert } from "../shared/types.ts";
 import {

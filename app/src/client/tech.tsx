@@ -1155,7 +1155,7 @@ export function TechSettings({
 						</ActionButton>
 					</div>
 				) : (
-					<p className="muted">The Telegram bot isn't set up on this deployment. See the README.</p>
+					<p className="muted">The Telegram bot isn't set up on this deployment. See <code>docs/DEPLOYING.md</code>.</p>
 				)}
 			</section>
 
@@ -1178,7 +1178,7 @@ export function TechSettings({
 				<p className="muted small">
 					{config.email
 						? "Use it instead of Telegram or as well. Emails link to the web app to approve and act on prints."
-						: "Email isn't set up on this deployment, so nothing will be sent yet. See the README."}
+						: "Email isn't set up on this deployment, so nothing will be sent yet. See docs/DEPLOYING.md."}
 				</p>
 			</section>
 

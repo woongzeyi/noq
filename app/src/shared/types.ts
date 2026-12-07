@@ -14,7 +14,7 @@ export interface User {
 	nameSet: boolean;
 }
 
-/** How a printer gets its jobs started. See docs/PROJECT.md section 5.3. */
+/** How a printer gets its jobs started. See docs/DESIGN.md section 4. */
 export type PrinterMode = "auto" | "tech_manual" | "student_self" | "simulated";
 
 export type PrinterStatus =

@@ -1,4 +1,4 @@
-// Unit tests for the sliced .3mf parser (docs/PROJECT.md 5.5 step 1 and 5.9).
+// Unit tests for the sliced .3mf parser (docs/DESIGN.md sections 5 and 9).
 
 import { strToU8, zipSync } from "fflate";
 import { describe, expect, it } from "vitest";

@@ -1,5 +1,5 @@
 // The scheduler: matches queued jobs to printers, drives job state changes, and keeps the
-// filament inventory in step. See docs/PROJECT.md sections 5.5 to 5.7.
+// filament inventory in step. See docs/DESIGN.md sections 5 to 7.
 //
 // Concurrency: every claim (job or printer) is a conditional UPDATE that checks the
 // current status, so two overlapping ticks can't assign the same job or printer twice.

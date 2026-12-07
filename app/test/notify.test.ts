@@ -1,5 +1,5 @@
 // Unit tests for notifications: student emails (AgentMail, or Resend with our own domain) and technician
-// Telegram messages, both carrying the plate preview (docs/PROJECT.md 5.8 and 5.9).
+// Telegram messages, both carrying the plate preview (docs/DESIGN.md sections 8 and 9).
 
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";

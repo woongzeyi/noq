@@ -1,5 +1,5 @@
 // Integration tests for accounts (magic link, demo logins, roles), the technician's settings, printers
-// and spools, and the Telegram bot webhook (docs/PROJECT.md 5.7, 5.8).
+// and spools, and the Telegram bot webhook (docs/DESIGN.md sections 7 and 8).
 
 import { SELF, env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";

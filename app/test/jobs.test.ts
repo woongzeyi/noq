@@ -1,4 +1,4 @@
-// Integration tests for the job lifecycle through the API (docs/PROJECT.md 5.1, 5.5 to 5.7):
+// Integration tests for the job lifecycle through the API (docs/DESIGN.md sections 5 to 7):
 // upload, submit, approve or reject, print, collect, filament, limits, failures and re-queue, ordering.
 
 import { env } from "cloudflare:test";

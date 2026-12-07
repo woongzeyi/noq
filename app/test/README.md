@@ -2,7 +2,7 @@
 
 ```sh
 cd app
-npm test            # all tests, about 4 s
+npm test            # all tests, a few seconds
 npx vp test --run test/scheduler.test.ts    # one file
 ```
 
@@ -20,6 +20,8 @@ They run inside the Workers runtime (`@cloudflare/vitest-plugin`) against a loca
 | `scheduler.test.ts`      | Matching (printer model, material, colour, grams left), even use, opening hours, and all four printer modes: technician prints, students print (slots, missed slots, giving a slot back), automatic through the bridge, simulated                |
 | `accounts-admin.test.ts` | Magic-link sign-in (Monash addresses only), first-sign-in name, roles, technician settings, printers, spools, demo reset, the Telegram webhook (linking, Approve and Reject buttons)                                                             |
 | `limit.test.ts`          | The per-student waiting limit on every path that adds a waiting print (submit, approve, declined or missed slot, retry, failed start), the running limit, and removing prints from a student's history                                           |
+| `eta.test.ts`            | Estimated start and ready times: playing the queue forward over the printers, plate-clearing waits, opening hours                                                                                                                                |
+| `eta-history.test.ts`    | Learning the plate-clearing wait from the lab's history of finished prints                                                                                                                                                                       |
 
 `helpers.ts` has an API client with its own session cookie (`login("student")`), a builder for test `.3mf` files (`make3mf`, `A1_WHITE`, `MINI_BLACK`), and shortcuts that move time on through the database (`fastForward` finishes a simulated print, `expireSlot` ends a self-print slot).
 

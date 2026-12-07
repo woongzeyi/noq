@@ -1,4 +1,4 @@
-// Integration tests for the scheduler and the four printer modes (docs/PROJECT.md 5.3 to 5.6).
+// Integration tests for the scheduler and the four printer modes (docs/DESIGN.md sections 4 to 6).
 
 import { SELF, env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
