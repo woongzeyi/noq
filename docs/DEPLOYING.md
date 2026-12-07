@@ -1,18 +1,18 @@
 # Deploying
 
-How the sites are deployed and configured, and how to set Makerspace Printing up at a makerspace. For running it on your own machine, see [DEVELOPING.md](DEVELOPING.md).
+How the sites are deployed and configured, and how to set NoQ up at a makerspace. For running it on your own machine, see [DEVELOPING.md](DEVELOPING.md).
 
 ## Sites
 
 | Site | Branch | URL | Demo mode |
 | --- | --- | --- | --- |
-| Live | `main` | https://jom-bina.gweetah.workers.dev | Off: Monash sign-in only |
-| Staging | `staging` | https://staging-jom-bina.gweetah.workers.dev | On |
-| Branch sites | any other branch | `https://<branch>-jom-bina.gweetah.workers.dev` | On |
+| Live | `main` | https://noq.gweetah.workers.dev | Off: Monash sign-in only |
+| Staging | `staging` | https://staging-noq.gweetah.workers.dev | On |
+| Branch sites | any other branch | `https://<branch>-noq.gweetah.workers.dev` | On |
 
 All of them are in the team Cloudflare account "Jom-bina Gweetah".
 
-**Pushing deploys automatically** through Cloudflare Workers Builds (root directory `app`). A push to `main` runs `npx cf deploy --force` and changes the live site within a minute or two. Any other branch runs `scripts/deploy-branch.sh`. To check a build, open the Cloudflare dashboard → Workers & Pages → jom-bina → Deployments, or look at the check next to the commit on GitHub.
+**Pushing deploys automatically** through Cloudflare Workers Builds (root directory `app`). A push to `main` runs `npx cf deploy --force` and changes the live site within a minute or two. Any other branch runs `scripts/deploy-branch.sh`. To check a build, open the Cloudflare dashboard → Workers & Pages → noq → Deployments, or look at the check next to the commit on GitHub.
 
 `app/cloudflare.config.ts` is the source of truth. With `--force`, a deploy overwrites any variable that was changed in the dashboard, so change settings in the file. Secrets aren't affected.
 
@@ -21,7 +21,7 @@ All of them are in the team Cloudflare account "Jom-bina Gweetah".
 The repo keeps two long-lived branches: `main` (live) and `staging`. Work on a short-lived branch and merge it into `staging` to try it alongside everyone else's changes. Then merge `staging` into `main`. Delete a branch once it's merged.
 
 - **Every branch has its own site** a minute or two after it's pushed. Everything works there as it does on staging: demo logins, sample files, uploads and the simulated printers.
-- **Separate data:** the live site, staging and each branch have their own database. A branch's database, `jom-bina-<branch>-db`, is created on its first deploy. Staging and the branch sites share the bucket `jom-bina-staging-files`. Files are stored under unique keys, so they don't collide. Nothing outside `main` touches live data.
+- **Separate data:** the live site, staging and each branch have their own database. A branch's database, `noq-<branch>-db`, is created on its first deploy. Staging and the branch sites share the bucket `jom-bina-staging-files`. Files are stored under unique keys, so they don't collide. Nothing outside `main` touches live data.
 - **Telegram:** live uses `@gweetah_bot` and staging uses `@TestingGweetahBot`. Branch sites have no bot. A bot's webhook can only point at one site. Staging's bot token and webhook secret are set on the staging site in the Cloudflare dashboard, not in this repo. Every message from staging's bot starts with a bold **[STAGING]** line.
 - **No cron:** only the live site has the once-a-minute Cron Trigger. Elsewhere, requests run the scheduler at most once a minute (`SITE` is `staging` or `branch`), so simulated printers only move while someone is using the site.
 - **Clean-up:** deleting a branch on GitHub removes its site at once. Its database is deleted the next time any branch site deploys. `scripts/deploy-branch.mjs` removes databases whose branch is gone, and never touches `jom-bina-db` or `jom-bina-staging-db`.
@@ -40,11 +40,11 @@ If your login also has other Cloudflare accounts, keep this project separate wit
 
 ```sh
 npx cf auth create jom-bina                    # sign in (use a private window if your browser is on another account)
-npx cf auth activate jom-bina /path/to/jom-bina
+npx cf auth activate jom-bina /path/to/noq
 npx cf auth whoami                             # inside the repo: should list only "Jom-bina Gweetah"
 ```
 
-The D1 database `jom-bina-db` and the R2 bucket `jom-bina-files` already exist in the team account.
+The D1 database `jom-bina-db` and the R2 bucket `jom-bina-files` already exist in the team account. They keep the project's first name, jom-bina, because D1 databases and R2 buckets can't be renamed. The old addresses (`jom-bina.gweetah.workers.dev` and `staging-jom-bina.gweetah.workers.dev`) redirect to the NoQ ones.
 
 ## Configuration
 
@@ -53,7 +53,7 @@ Plain settings are in `app/cloudflare.config.ts` under `env`:
 | Setting | What it does |
 | --- | --- |
 | `DEMO_MODE` | Demo logins (the **Demo** button, bottom right), sample files, the seeded simulated printers and the demo reset button. Set automatically: on for local dev, staging and branch sites, off on the live site. With demo off, nobody can sign in unless `AGENTMAIL_API_KEY` and `TECHNICIAN_EMAILS` are set. |
-| `EMAIL_FROM` | The address emails come from: the AgentMail inbox `gweetah@agentmail.to`. Emails go out only where the `AGENTMAIL_API_KEY` secret is set. Elsewhere they're only logged, and in demo mode the sign-in link is shown on screen. Demo accounts (`@demo.local`) are never emailed. Emails from staging have `[STAGING]` at the front of the subject. |
+| `EMAIL_FROM` | The address emails come from: the AgentMail inbox `noq@agentmail.to`. Emails go out only where the `AGENTMAIL_API_KEY` secret is set. Elsewhere they're only logged, and in demo mode the sign-in link is shown on screen. Demo accounts (`@demo.local`) are never emailed. Emails from staging have `[STAGING]` at the front of the subject. |
 | `TECHNICIAN_EMAILS` | Comma-separated emails that become lab technicians when they sign in. Only `@student.monash.edu` and `@monash.edu` addresses can sign in at all (fixed in `app/src/worker/auth.ts`). The demo accounts work only in demo mode. |
 | `ILMU_API_BASE`, `ILMU_MODEL` | ILMU's OpenAI-compatible endpoint (`https://api.ilmu.ai/v1`) and model (`ilmu-glm-5.3-flash`) for the AI pre-print check. Used only when the `ILMU_API_KEY` secret is set. Without it, the check uses rules only. |
 | `TELEGRAM_BOT_USERNAME` | The bot's username without `@`. |
@@ -65,10 +65,10 @@ Secrets never go in files in this repo:
 
 ```sh
 cd app
-read -rs V && npx cf workers secrets update TELEGRAM_BOT_TOKEN --worker jom-bina --type secret_text --text "$V"       # from @BotFather
-read -rs V && npx cf workers secrets update TELEGRAM_WEBHOOK_SECRET --worker jom-bina --type secret_text --text "$V"  # any long random string
-read -rs V && npx cf workers secrets update ILMU_API_KEY --worker jom-bina --type secret_text --text "$V"
-read -rs V && npx cf workers secrets update AGENTMAIL_API_KEY --worker jom-bina --type secret_text --text "$V"  # AgentMail console → API keys
+read -rs V && npx cf workers secrets update TELEGRAM_BOT_TOKEN --worker noq --type secret_text --text "$V"       # from @BotFather
+read -rs V && npx cf workers secrets update TELEGRAM_WEBHOOK_SECRET --worker noq --type secret_text --text "$V"  # any long random string
+read -rs V && npx cf workers secrets update ILMU_API_KEY --worker noq --type secret_text --text "$V"
+read -rs V && npx cf workers secrets update AGENTMAIL_API_KEY --worker noq --type secret_text --text "$V"  # AgentMail console → API keys
 ```
 
 Each `read -rs V` waits for you to paste the value without showing it, so it doesn't end up on screen or in your shell history. Secrets survive later deploys.
@@ -77,8 +77,8 @@ These commands set secrets on the **live site only**. Each site keeps its own se
 
 ```sh
 cd app
-npx cf d1 list --name jom-bina-<branch>-db        # copy the uuid (skip for staging)
-BRANCH_DB_NAME=jom-bina-<branch>-db BRANCH_DB_ID=<uuid> npx cf previews deploy --secrets-file .dev.vars
+npx cf d1 list --name noq-<branch>-db        # copy the uuid (skip for staging)
+BRANCH_DB_NAME=noq-<branch>-db BRANCH_DB_ID=<uuid> npx cf previews deploy --secrets-file .dev.vars
 ```
 
 ### Email

@@ -1,7 +1,7 @@
 # Copy to config.toml (which is git-ignored) and fill it in. Never commit access codes or tokens.
 
-# The web app: https://staging-jom-bina.gweetah.workers.dev (staging) or https://jom-bina.gweetah.workers.dev (live)
-api_base = "https://staging-jom-bina.gweetah.workers.dev"
+# The web app: https://staging-noq.gweetah.workers.dev (staging) or https://noq.gweetah.workers.dev (live)
+api_base = "https://staging-noq.gweetah.workers.dev"
 
 # Web app → Settings → Bridge laptops → Create bridge token (shown once)
 bridge_token = "bridge_..."

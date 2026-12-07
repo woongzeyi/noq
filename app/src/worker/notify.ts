@@ -96,7 +96,7 @@ ${msg.button ? `<tr><td style="padding-top:12px"><a href="${esc(msg.button.url)}
 				url: "https://api.resend.com/emails",
 				key: env.RESEND_API_KEY,
 				body: {
-					from: `Makerspace Printing <${env.EMAIL_FROM}>`,
+					from: `NoQ <${env.EMAIL_FROM}>`,
 					to: [msg.to],
 					subject: msg.subject,
 					html,

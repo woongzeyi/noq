@@ -1,6 +1,6 @@
 # Developing
 
-How to run Makerspace Printing on your own machine, test it, and find your way around the code. For deploying, see [DEPLOYING.md](DEPLOYING.md). For how it works, see [DESIGN.md](DESIGN.md).
+How to run NoQ on your own machine, test it, and find your way around the code. For deploying, see [DEPLOYING.md](DEPLOYING.md). For how it works, see [DESIGN.md](DESIGN.md).
 
 ## Run it locally
 

@@ -1,11 +1,11 @@
-# Makerspace Printing
+# NoQ
 
 A print queue for a makerspace's shared 3D printers. Students upload a sliced file, a lab technician approves it with one tap, and the job goes to the right free printer. The app tracks filament as it goes, so nobody has to keep a spreadsheet.
 
 | | |
 | --- | --- |
-| **Try the demo** | https://staging-jom-bina.gweetah.workers.dev. Press **Demo** (bottom right) and sign in as a student or a lab technician. The printers are simulated and run 60× faster, so a print finishes in minutes. |
-| **The makerspace's site** | https://jom-bina.gweetah.workers.dev. Sign-in is for Monash email addresses. |
+| **Try the demo** | https://staging-noq.gweetah.workers.dev. Press **Demo** (bottom right) and sign in as a student or a lab technician. The printers are simulated and run 60× faster, so a print finishes in minutes. |
+| **The makerspace's site** | https://noq.gweetah.workers.dev. Sign-in is for Monash email addresses. |
 
 ![A student checking a print before sending it for approval](docs/images/student-check.png)
 
@@ -17,7 +17,7 @@ At our makerspace, many students share a few Bambu Lab A1 and A1 mini printers. 
 - **Filament lived in a spreadsheet.** After every print, someone had to subtract the grams it used from that printer's spool. One forgotten entry left the record wrong for good. Fixing it meant opening each print file to look up how much filament it used.
 - **The lab technician is busy.** Any minute the process asks of them has to be worth it.
 
-Makerspace Printing keeps the technician's part to one decision: approve or reject, which they can do from a Telegram message. The app handles dispatch, keeps filament up to date and tells students when to collect.
+NoQ keeps the technician's part to one decision: approve or reject, which they can do from a Telegram message. The app handles dispatch, keeps filament up to date and tells students when to collect.
 
 ## How to use it
 

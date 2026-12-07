@@ -3,9 +3,9 @@ import { execSync } from "node:child_process";
 import * as entrypoint from "./src/worker/index.ts" with { type: "cf-worker" };
 
 // Three kinds of site (see "Staging and branch sites" in the README):
-//   live    `main`     https://jom-bina.gweetah.workers.dev
-//   staging `staging`  https://staging-jom-bina.gweetah.workers.dev
-//   branch  any other  https://<branch>-jom-bina.gweetah.workers.dev
+//   live    `main`     https://noq.gweetah.workers.dev
+//   staging `staging`  https://staging-noq.gweetah.workers.dev
+//   branch  any other  https://<branch>-noq.gweetah.workers.dev
 // Cloudflare builds every branch except main as a "Preview", hence `isPreview`. Staging and branch sites
 // never touch the live site's data: staging has its own database, each branch gets its own database
 // (created on its first deploy by scripts/deploy-branch.mjs), and they share one file bucket (files are stored under unique keys).
@@ -40,7 +40,7 @@ export default defineConfig(({ isPreview, mode }) => {
 		// The team account ("Jom-bina Gweetah"). Deploys from a login without access to it fail instead of going elsewhere.
 		accountId: "ef68f172fa153d01a000c684652fd7ab",
 		worker: {
-			name: "jom-bina",
+			name: "noq",
 			compatibilityDate: "2026-11-27",
 			entrypoint,
 			assets: {
@@ -61,9 +61,10 @@ export default defineConfig(({ isPreview, mode }) => {
 								})
 							: // scripts/deploy-branch.mjs finds or creates this branch's database and passes its ID.
 								bindings.d1({
-									name: process.env.BRANCH_DB_NAME ?? `jom-bina-${slug(currentBranch())}-db`,
+									name: process.env.BRANCH_DB_NAME ?? `noq-${slug(currentBranch())}-db`,
 									id: process.env.BRANCH_DB_ID,
 								}),
+				// D1 databases and R2 buckets can't be renamed, so they keep the project's first name (jom-bina).
 				FILES: bindings.r2({ name: live ? "jom-bina-files" : "jom-bina-staging-files" }),
 
 				// Demo logins, sample files, seeded data and simulated printers. On everywhere except the live
@@ -75,9 +76,9 @@ export default defineConfig(({ isPreview, mode }) => {
 					localDev
 						? ""
 						: live
-							? "https://jom-bina.gweetah.workers.dev"
+							? "https://noq.gweetah.workers.dev"
 							: site === "staging"
-								? "https://staging-jom-bina.gweetah.workers.dev"
+								? "https://staging-noq.gweetah.workers.dev"
 								: "",
 				),
 				// "live", "staging" or "branch". Anything but "live" runs the scheduler from requests (no cron there).
@@ -85,7 +86,7 @@ export default defineConfig(({ isPreview, mode }) => {
 				// The AgentMail inbox emails are sent from. Emails also need the AGENTMAIL_API_KEY secret (or, with a
 				// domain of our own, RESEND_API_KEY and an address on that domain). Without a key they are only logged,
 				// and in demo mode the sign-in link is shown on screen.
-				EMAIL_FROM: bindings.text("gweetah@agentmail.to"),
+				EMAIL_FROM: bindings.text("noq@agentmail.to"),
 				// Comma-separated emails that get the technician role on first login. Sign-in only accepts
 				// @student.monash.edu and @monash.edu addresses (src/worker/auth.ts), so these must be Monash too.
 				TECHNICIAN_EMAILS: bindings.text("Khilal.Othman@monash.edu,Fadhlur.Rahman@monash.edu"),

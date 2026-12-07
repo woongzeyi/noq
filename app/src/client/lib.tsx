@@ -10,8 +10,8 @@ import type { JobStatus, JobSummary, PrinterMode, PrinterStatus, Spool } from ".
 
 // ---------------------------------------------------------------- brand
 
-/** The product name. The team is choosing between PrintQ and Giliran: change it here (and in index.html). */
-export const APP_NAME = "Makerspace Printing";
+/** The product name. Also in index.html, the email sender name (worker/notify.ts) and the sign-in email (worker/index.ts). */
+export const APP_NAME = "NoQ";
 
 /** Logo: a filament cube on the accent colour. Drawn inline so it follows light and dark mode. */
 export function BrandMark({ size = 22 }: { size?: number }) {

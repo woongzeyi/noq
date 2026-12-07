@@ -46,7 +46,7 @@ describe("sendEmail", () => {
 		).toBe(true);
 		expect(outbound).toHaveLength(1);
 		const { url, body } = outbound[0]! as { url: string; body: any };
-		expect(url).toBe("https://api.agentmail.to/v0/inboxes/gweetah%40agentmail.to/messages/send");
+		expect(url).toBe("https://api.agentmail.to/v0/inboxes/noq%40agentmail.to/messages/send");
 		expect(body).toMatchObject({ to: ["alice@student.monash.edu"], subject: "Hello" });
 		expect(body.html).toContain('src="cid:plate-preview"');
 		expect(body.html).toContain("&lt;b&gt;escaped&lt;/b&gt;");
@@ -83,7 +83,7 @@ describe("sendEmail", () => {
 		).toBe(true);
 		const { url, body } = outbound[0]! as { url: string; body: any };
 		expect(url).toBe("https://api.resend.com/emails");
-		expect(body.from).toBe("Makerspace Printing <noreply@example.org>");
+		expect(body.from).toBe("NoQ <noreply@example.org>");
 		expect(body.attachments[0]).toMatchObject({
 			content_id: "plate-preview",
 			filename: "plate-preview.png",

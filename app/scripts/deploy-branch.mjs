@@ -1,6 +1,6 @@
-// Deploys a non-main branch to https://<branch>-jom-bina.gweetah.workers.dev (Workers Builds runs this via
+// Deploys a non-main branch to https://<branch>-noq.gweetah.workers.dev (Workers Builds runs this via
 // deploy-branch.sh). See "Staging and branch sites" in the README. In order, it:
-//   1. finds or creates the branch's own D1 database, jom-bina-<branch>-db (staging has a fixed one),
+//   1. finds or creates the branch's own D1 database, noq-<branch>-db (staging has a fixed one),
 //   2. deploys,
 //   3. deletes the databases of branches that no longer exist on GitHub.
 import { execFileSync } from "node:child_process";
@@ -22,7 +22,7 @@ const slug = (name) =>
 		.replace(/[^a-z0-9]+/g, "-")
 		.replace(/^-+|-+$/g, "")
 		.slice(0, 40) || "unnamed";
-const dbName = (name) => `jom-bina-${slug(name)}-db`;
+const dbName = (name) => `noq-${slug(name)}-db`;
 /** Never deleted by the sweep, whatever the branch list says. */
 const KEEP = new Set(["jom-bina-db", "jom-bina-staging-db"]);
 
@@ -57,7 +57,7 @@ try {
 		throw new Error(`unexpected branch list: ${heads.join(", ") || "(empty)"}`);
 	const wanted = new Set(heads.map(dbName));
 	const orphans = json(cf("d1", "list")).filter(
-		(d) => /^jom-bina-.+-db$/.test(d.name) && !KEEP.has(d.name) && !wanted.has(d.name),
+		(d) => /^(noq|jom-bina)-.+-db$/.test(d.name) && !KEEP.has(d.name) && !wanted.has(d.name),
 	);
 	for (const d of orphans) {
 		cf("d1", "delete", d.uuid, "--force");

@@ -216,7 +216,7 @@ class Printer:
 
     def connect(self) -> None:
         # A unique client id: two laptops (or a restart while the old session lingers) must not kick each other off.
-        cid = f"jom-bina-{socket.gethostname()}-{self.serial[-6:]}-{random.randint(1000, 9999)}"
+        cid = f"noq-{socket.gethostname()}-{self.serial[-6:]}-{random.randint(1000, 9999)}"
         c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=cid)
         c.username_pw_set("bblp", self.access_code)
         c.tls_set_context(insecure_context())
@@ -628,8 +628,8 @@ def check(cfg: dict, verbose: bool) -> bool:
             names = ftp.nlst()
             result(True, f"FTPS login, SD card readable ({len(names)} files)")
             try:
-                ftp.storbinary_bambu("STOR jom-bina-check.txt", io.BytesIO(b"jom-bina bridge check\n"))
-                ftp.delete("jom-bina-check.txt")
+                ftp.storbinary_bambu("STOR noq-check.txt", io.BytesIO(b"noq bridge check\n"))
+                ftp.delete("noq-check.txt")
                 result(True, "SD card writable")
             except ftplib.all_errors as e:
                 result(False, f"SD card writable: {e}", "Insert a microSD card (FAT32/exFAT) in the printer, or free some space.")
@@ -674,7 +674,7 @@ def test_print(cfg: dict, path: Path, printer_id: str, plate: int, verbose: bool
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Jom Bina bridge for Bambu Lab printers")
+    ap = argparse.ArgumentParser(description="NoQ bridge for Bambu Lab printers")
     ap.add_argument("config", nargs="?", default="config.toml")
     ap.add_argument("--check", action="store_true", help="test the web app token and every printer, then exit")
     ap.add_argument("--test-print", metavar="FILE", help="upload and start a sliced .gcode.3mf on --printer")

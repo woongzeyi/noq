@@ -1,6 +1,6 @@
 # Design
 
-How Makerspace Printing works and why it works that way. For using it, see the [README](../README.md).
+How NoQ works and why it works that way. For using it, see the [README](../README.md).
 
 ## 1. The problem
 

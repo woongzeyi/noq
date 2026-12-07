@@ -84,7 +84,7 @@ app.post("/auth/request", async (c) => {
 	const sent = await sendEmail(c.env, {
 		to: clean,
 		subject: "Your sign-in link",
-		heading: "Sign in to makerspace printing",
+		heading: "Sign in to NoQ",
 		lines: ["Tap the button to sign in. The link works once and expires in 20 minutes."],
 		button: { label: "Sign in", url: link },
 	});
