@@ -259,6 +259,71 @@ describe("student and technician notifications", () => {
 		expect(outbound.filter((o) => /agentmail/.test(o.url))).toHaveLength(0);
 	});
 
+	it("passes the technician's comment on Approve or Reject to the student", async () => {
+		const alice = await loginByEmail("alice@student.monash.edu", outbound);
+		const tech = await login("technician");
+		const mail = async (subject: RegExp) => {
+			await new Promise((r) => setTimeout(r, 50));
+			return outbound.map((o) => o.body as any).find((m) => subject.test(m?.subject ?? ""));
+		};
+
+		const ok = await submitJob(alice, A1_WHITE());
+		outbound.length = 0;
+		expect(
+			(await tech.post(`/jobs/${ok.id}/approve`, { comment: "  Please add a brim.  " })).status,
+		).toBe(200);
+		expect(await getJob(alice, ok.id)).toMatchObject({
+			approveNote: "Please add a brim.",
+			rejectReason: null,
+		});
+		expect((await mail(/^Approved: /)).text).toContain(
+			"From the lab technician: Please add a brim.",
+		);
+
+		// Without a comment, nothing extra is stored or sent.
+		const plain = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		expect(plain.approveNote).toBeNull();
+
+		const no = await submitJob(alice, A1_WHITE());
+		outbound.length = 0;
+		expect((await tech.post(`/jobs/${no.id}/reject`, { comment: "Needs supports." })).status).toBe(
+			200,
+		);
+		expect(await getJob(alice, no.id)).toMatchObject({
+			status: "rejected",
+			rejectReason: "Needs supports.",
+			approveNote: null,
+		});
+		expect((await mail(/^Not approved: /)).text).toContain("Reason: Needs supports.");
+	});
+
+	it("lets a technician email the student again about a print waiting to be collected", async () => {
+		const alice = await loginByEmail("alice@student.monash.edu", outbound);
+		const tech = await login("technician");
+		const job = await submitJob(alice, A1_WHITE(), { approveWith: tech });
+		expect((await tech.post(`/jobs/${job.id}/remind`)).status).toBe(409); // still printing
+		await fastForward(job.id);
+		expect((await getJob(alice, job.id)).status).toBe("done");
+
+		expect((await alice.post(`/jobs/${job.id}/remind`)).status).toBe(403);
+		outbound.length = 0;
+		const r = await tech.post(`/jobs/${job.id}/remind`);
+		expect(r.status).toBe(200);
+		expect(r.data.emailSent).toBe(true);
+		const sent = outbound
+			.map((o) => o.body as any)
+			.filter((m) => /^Ready to collect: /.test(m?.subject ?? ""));
+		expect(sent).toHaveLength(1);
+		expect(sent[0].to).toEqual(["alice@student.monash.edu"]);
+
+		// Demo accounts are never emailed, and the technician is told so.
+		const demo = await login("student");
+		const demoJob = await submitJob(demo, A1_WHITE(), { approveWith: tech });
+		await fastForward(demoJob.id);
+		await getJob(demo, demoJob.id);
+		expect((await tech.post(`/jobs/${demoJob.id}/remind`)).data.emailSent).toBe(false);
+	});
+
 	it("emails a real student about each step, with the plate preview", async () => {
 		const alice = await loginByEmail("alice@student.monash.edu", outbound);
 		const job = await submitJob(alice, A1_WHITE());

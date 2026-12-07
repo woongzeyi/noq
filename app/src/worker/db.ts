@@ -178,6 +178,7 @@ export interface JobRow {
 	reject_reason: string | null;
 	rejected_by: string | null;
 	approved_by: string | null;
+	approve_note: string | null;
 	priority: number;
 	queue_pos: number | null;
 	previous_priority: number | null;
@@ -317,6 +318,7 @@ export function jobFromRow(
 		gramsUsed: r.grams_used,
 		collectedAt: r.collected_at,
 		rejectReason: r.reject_reason,
+		approveNote: r.approve_note,
 		rejectedBy: r.rejected_by,
 		failureReason: r.failure_reason,
 		createdAt: r.created_at,

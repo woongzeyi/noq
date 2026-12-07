@@ -26,7 +26,7 @@ Makerspace Printing keeps the technician's part to one decision: approve or reje
 1. **Sign in** with your Monash email (`@student.monash.edu` or `@monash.edu`). You get a sign-in link by email. The first time, confirm your name.
 2. **Slice your model in Bambu Studio** for the lab's printer (A1 or A1 mini). Then use *File → Export → Export plate sliced file*. You get a `.gcode.3mf`.
 3. **New print:** drop the file in. You see a picture of the plate, the print time, the filament it needs, and a **pre-print check** with any problems worth knowing about, such as a very long print or a colour that's out of stock. Add a note for the technician if you like, then **Send for approval**.
-4. **Wait for your turn.** You get an email when the print is approved, starts and finishes. **My prints** shows where you are in the queue, why a print is waiting (for example "no green PLA in stock"), and when each printer should be free.
+4. **Wait for your turn.** You get an email when the print is approved, starts and finishes, with the technician's comment if they left one. **My prints** shows where you are in the queue, why a print is waiting (for example "no green PLA in stock"), and when each printer should be free.
 5. **Collect it.** When it says *Ready to collect*, fetch your print and press **Collected**. The next print can't start until the plate is clear. If a technician has already taken it off the plate, you get an email saying it's waiting for you at the lab.
 
 If a print fails, press **Print again** to put it back in the queue without a second approval. You can withdraw a print any time before it starts.
@@ -35,12 +35,12 @@ If a print fails, press **Print again** to put it back in the queue without a se
 
 ### For lab technicians
 
-1. **Approve or reject.** New requests arrive on the **Approvals** page and, if you link Telegram, as a Telegram message with the plate picture and **Approve** and **Reject** buttons. Each request shows the pre-print check's notes, written for you. You can download the file too.
+1. **Approve or reject.** New requests arrive on the **Approvals** page and, if you link Telegram, as a Telegram message with the plate picture and **Approve** and **Reject** buttons. Each request shows the pre-print check's notes, written for you. Add a comment for the student if you like (or tap a quick one such as *Needs supports* or *Please add a brim*); it goes with Approve or Reject. You can download the file too.
 
    ![The Approvals page, with the pre-print check's notes on each request](docs/images/tech-approvals.png)
 
 2. **That's it, unless you want to step in.** The app gives each approved print to the free printer that has the right model, material, colour and enough filament. Among those, it picks the one used least this week. The **Queue** is first come, first served. You can move a print up (and undo it) or remove one with a reason, and the student is emailed.
-3. **Printers:** add printers, load spools onto them, and choose how prints start:
+3. **Printers:** add printers, load spools onto them (or add a new spool and load it in one go: pick the filament from a list, the spool size and how much is left), and choose how prints start:
    - **Automatic:** the app sends the print to the printer through a small program on a lab laptop (the bridge, see [bridge/README.md](bridge/README.md)).
    - **Technician prints:** you get a "Please start this print" message, start it yourself, and tap **I've started it**.
    - **Students print:** the student gets a time slot to start it themselves in the lab.
@@ -50,7 +50,7 @@ If a print fails, press **Print again** to put it back in the queue without a se
 
    ![The Printers page: what each printer is doing, its spool and its use this week](docs/images/tech-printers.png)
 
-4. **Filament** updates itself. A finished print subtracts its grams, and a failed one subtracts in proportion to how far it got. You get an alert when a spool runs low. If you weigh a spool, you can **Correct** it.
+4. **Filament** updates itself. A finished print subtracts its grams, and a failed one subtracts in proportion to how far it got. You get an alert when a spool runs low. If you weigh a spool, you can **Correct** it. If a finished print sits uncollected, **Email student** sends the reminder again.
 5. **Usage** shows print time per printer and filament per student, plus every print. **Export CSV** gives you the spreadsheet you used to keep by hand.
 
    ![The Usage page](docs/images/tech-usage.png)

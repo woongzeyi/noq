@@ -638,7 +638,10 @@ export async function notifyStudent(
 		approved: {
 			subject: `Approved: ${job.title}`,
 			heading: "Your print was approved",
-			lines: [`"${job.title}" is in the queue. We'll email you when it starts.`],
+			lines: [
+				`"${job.title}" is in the queue. We'll email you when it starts.`,
+				job.approve_note ? `From the lab technician: ${job.approve_note}` : "",
+			].filter(Boolean),
 		},
 		rejected: {
 			subject: `Not approved: ${job.title}`,

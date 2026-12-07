@@ -20,7 +20,7 @@ Email, Telegram and the ILMU check are off locally; each switches on only where 
 
 ```sh
 cd app
-npm test             # 166 unit and integration tests, a few seconds (see app/test/README.md)
+npm test             # 168 unit and integration tests, a few seconds (see app/test/README.md)
 npm run typecheck    # Worker and React types
 npm run build        # production build
 ```

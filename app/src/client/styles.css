@@ -377,6 +377,25 @@ main {
 	color: var(--muted);
 	margin-bottom: 12px;
 }
+/* Approvals: the technician's comment box and one-tap comments. */
+.comment-field {
+	margin: 12px 0 6px;
+}
+.comment-field textarea {
+	resize: vertical;
+	width: 100%;
+}
+.quick-reasons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-bottom: 12px;
+}
+.btn-small {
+	padding: 4px 10px;
+	font-size: 12px;
+	min-height: 0;
+}
 .field.checkbox {
 	flex-direction: row;
 	align-items: center;

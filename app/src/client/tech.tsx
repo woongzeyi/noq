@@ -189,9 +189,18 @@ function LabGlance() {
 	);
 }
 
+/** One-tap comments for the most common problems; they add to the comment box. */
+const QUICK_REASONS = [
+	"Needs supports.",
+	"Too big for the bed.",
+	"Print time too long, please split it.",
+	"Wrong filament or colour.",
+	"Not sliced for the A1, please re-slice.",
+	"Please add a brim.",
+];
+
 function ApprovalCard({ job: j, onDone }: { job: JobSummary; onDone: () => void }) {
-	const [rejecting, setRejecting] = useState(false);
-	const [reason, setReason] = useState("");
+	const [comment, setComment] = useState("");
 	return (
 		<article className="card job-card">
 			<div className="job-card-preview">
@@ -230,49 +239,58 @@ function ApprovalCard({ job: j, onDone }: { job: JobSummary; onDone: () => void 
 						)}
 					</div>
 				)}
-				{rejecting ? (
-					<div className="actions">
-						<input
-							className="grow"
-							autoFocus
-							placeholder="Reason (optional), e.g. needs supports"
-							value={reason}
-							onChange={(e) => setReason(e.target.value)}
-						/>
-						<ActionButton
-							kind="danger"
-							onClick={async () => {
-								await post(`/jobs/${j.id}/reject`, { reason });
-								toast("Rejected.");
-								onDone();
-							}}
+				<label className="field comment-field">
+					<span>Comment to the student (optional, sent with Approve or Reject)</span>
+					<textarea
+						rows={2}
+						maxLength={500}
+						placeholder="e.g. Please add supports under the overhang and resubmit."
+						value={comment}
+						onChange={(e) => setComment(e.target.value)}
+					/>
+				</label>
+				<div className="quick-reasons" aria-label="Quick comments">
+					{QUICK_REASONS.map((r) => (
+						<button
+							key={r}
+							type="button"
+							className="btn btn-ghost btn-small"
+							onClick={() => setComment((c) => (c.trim() ? `${c.trim()} ${r}` : r))}
 						>
-							Reject
-						</ActionButton>
-						<button className="btn btn-ghost" onClick={() => setRejecting(false)}>
-							Back
+							+ {r}
 						</button>
-					</div>
-				) : (
-					<div className="actions">
-						<ActionButton
-							kind="primary"
-							onClick={async () => {
-								await post(`/jobs/${j.id}/approve`);
-								toast("Approved and queued.");
-								onDone();
-							}}
-						>
-							Approve
-						</ActionButton>
-						<button className="btn btn-secondary" onClick={() => setRejecting(true)}>
-							Reject…
-						</button>
-						<a className="btn btn-ghost" href={`/api/jobs/${j.id}/file`}>
-							Download
-						</a>
-					</div>
-				)}
+					))}
+				</div>
+				<div className="actions">
+					<ActionButton
+						kind="primary"
+						onClick={async () => {
+							await post(`/jobs/${j.id}/approve`, { comment });
+							toast(comment.trim() ? "Approved, comment sent." : "Approved and queued.");
+							onDone();
+						}}
+					>
+						Approve
+					</ActionButton>
+					<ActionButton
+						kind="danger"
+						confirm={
+							comment.trim()
+								? "Reject this print and send your comment?"
+								: "Reject without a comment? The student won't know why."
+						}
+						onClick={async () => {
+							await post(`/jobs/${j.id}/reject`, { comment });
+							toast("Rejected.");
+							onDone();
+						}}
+					>
+						Reject
+					</ActionButton>
+					<a className="btn btn-ghost" href={`/api/jobs/${j.id}/file`}>
+						Download
+					</a>
+				</div>
 			</div>
 		</article>
 	);
@@ -441,6 +459,7 @@ function PrinterCard({
 	onChange: () => void;
 }) {
 	const [editing, setEditing] = useState(false);
+	const [addingSpool, setAddingSpool] = useState(false);
 	const j = p.currentJob;
 	const stale = p.mode === "auto" && (!p.lastSeenAt || Date.now() - p.lastSeenAt > 120_000);
 	const unloaded = spools.filter((s) => !s.printerId);
@@ -527,6 +546,7 @@ function PrinterCard({
 						value=""
 						onChange={async (e) => {
 							const v = e.target.value;
+							if (v === "new") return setAddingSpool(true);
 							await post(`/printers/${p.id}/spool`, { spoolId: v === "none" ? null : v }).catch(
 								(err: Error) => toast(err.message, "bad"),
 							);
@@ -539,10 +559,14 @@ function PrinterCard({
 								{s.colorName} {s.material} ({fmtGrams(s.remainingGrams)})
 							</option>
 						))}
+						<option value="new">+ New spool…</option>
 						{p.spool && <option value="none">Unload</option>}
 					</select>
 				)}
 			</div>
+			{addingSpool && !["printing", "reserved"].includes(p.status) && (
+				<AddSpool printerId={p.id} onDone={() => (setAddingSpool(false), onChange())} />
+			)}
 
 			{p.spool && <StockBar spool={p.spool} />}
 
@@ -615,6 +639,22 @@ function PrinterCard({
 				</div>
 			)}
 		</article>
+	);
+}
+
+/** Emails the student again that their print is waiting to be collected. */
+function RemindButton({ job: j, onDone }: { job: JobSummary; onDone?: () => void }) {
+	return (
+		<ActionButton
+			onClick={async () => {
+				const r = await post<{ emailSent: boolean }>(`/jobs/${j.id}/remind`);
+				if (r.emailSent) toast(`Emailed ${j.ownerName} to collect it.`);
+				else toast("Email isn't set up for this student, so nothing was sent.", "bad");
+				onDone?.();
+			}}
+		>
+			Email student
+		</ActionButton>
 	);
 }
 
@@ -691,6 +731,7 @@ function TechJobActions({ printer: p, onChange }: { printer: Printer; onChange: 
 			</ActionButton>,
 		);
 	}
+	if (j?.status === "done") buttons.push(<RemindButton key="r" job={j} onDone={onChange} />);
 	if (j) buttons.push(<TechCancel key="x" job={j} onDone={onChange} />);
 	return buttons.length ? <div className="actions">{buttons}</div> : null;
 }
@@ -819,6 +860,7 @@ export function Queue() {
 								>
 									Handed to student
 								</ActionButton>
+								<RemindButton job={j} onDone={reload} />
 								<TechCancel job={j} onDone={reload} />
 							</div>
 						))}
@@ -934,55 +976,171 @@ function SpoolRow({
 	);
 }
 
-function AddSpool({ onDone }: { onDone: () => void }) {
+/** Common filaments, so the technician picks instead of typing. Hex values are close to
+ *  Bambu's own colours; "Other" lets them enter anything. */
+const FILAMENT_PRESETS: { material: string; colorName: string; colorHex: string }[] = [
+	...(
+		[
+			["White", "#FFFFFF"],
+			["Black", "#000000"],
+			["Grey", "#8E9089"],
+			["Silver", "#A6A9AA"],
+			["Red", "#C12E1F"],
+			["Orange", "#FF6A13"],
+			["Yellow", "#F4EE2A"],
+			["Green", "#00AE42"],
+			["Cyan", "#0086D6"],
+			["Blue", "#0A2989"],
+			["Purple", "#5E43B7"],
+			["Pink", "#F55A74"],
+			["Brown", "#9D432C"],
+			["Beige", "#F7E6DE"],
+		] as const
+	).map(([colorName, colorHex]) => ({ material: "PLA", colorName, colorHex })),
+	...(
+		[
+			["White", "#FFFFFF"],
+			["Black", "#000000"],
+			["Grey", "#8E9089"],
+			["Clear", "#E8F1F2"],
+		] as const
+	).map(([colorName, colorHex]) => ({ material: "PETG", colorName, colorHex })),
+	{ material: "TPU", colorName: "White", colorHex: "#FFFFFF" },
+	{ material: "TPU", colorName: "Black", colorHex: "#000000" },
+	{ material: "ABS", colorName: "White", colorHex: "#FFFFFF" },
+	{ material: "ABS", colorName: "Black", colorHex: "#000000" },
+	{ material: "ASA", colorName: "White", colorHex: "#FFFFFF" },
+	{ material: "ASA", colorName: "Black", colorHex: "#000000" },
+];
+const SPOOL_SIZES = [1000, 750, 500, 250];
+
+/** Add a spool. With `printerId`, it's loaded onto that printer straight away. */
+function AddSpool({ onDone, printerId }: { onDone: () => void; printerId?: string }) {
+	const [preset, setPreset] = useState("0");
 	const [material, setMaterial] = useState("PLA");
 	const [colorName, setColorName] = useState("");
 	const [colorHex, setColorHex] = useState("#FFFFFF");
-	const [grams, setGrams] = useState(1000);
+	const [size, setSize] = useState("1000");
+	// Number boxes keep the raw text so they can be emptied while typing a new value.
+	const [customSize, setCustomSize] = useState("1000");
+	const [left, setLeft] = useState<string | null>(null); // null = untouched: a full spool
+	const custom = preset === "other";
+	const chosen = custom ? { material, colorName, colorHex } : FILAMENT_PRESETS[Number(preset)]!;
+	const grams = size === "custom" ? Number(customSize) : Number(size);
+	const leftGrams = left === null || left === "" ? grams : Number(left);
+	const invalid = !(grams > 0) || !(leftGrams >= 0) || leftGrams > grams;
 	return (
 		<div className="card form-row">
 			<label className="field">
-				<span>Material</span>
-				<select value={material} onChange={(e) => setMaterial(e.target.value)}>
+				<span>Filament</span>
+				<select value={preset} onChange={(e) => setPreset(e.target.value)}>
 					{["PLA", "PETG", "TPU", "ABS", "ASA"].map((m) => (
-						<option key={m}>{m}</option>
+						<optgroup key={m} label={m}>
+							{FILAMENT_PRESETS.map((f, i) =>
+								f.material === m ? (
+									<option key={i} value={String(i)}>
+										{f.material} {f.colorName}
+									</option>
+								) : null,
+							)}
+						</optgroup>
 					))}
+					<option value="other">Other…</option>
 				</select>
 			</label>
+			{custom ? (
+				<>
+					<label className="field">
+						<span>Material</span>
+						<select value={material} onChange={(e) => setMaterial(e.target.value)}>
+							{["PLA", "PETG", "TPU", "ABS", "ASA"].map((m) => (
+								<option key={m}>{m}</option>
+							))}
+						</select>
+					</label>
+					<label className="field">
+						<span>Colour name</span>
+						<input
+							value={colorName}
+							onChange={(e) => setColorName(e.target.value)}
+							placeholder="Matte Ivory"
+						/>
+					</label>
+					<label className="field">
+						<span>Colour</span>
+						<input
+							type="color"
+							value={colorHex}
+							onChange={(e) => setColorHex(e.target.value.toUpperCase())}
+						/>
+					</label>
+				</>
+			) : (
+				<span className="field">
+					<span>Colour</span>
+					<span
+						className="spool-swatch"
+						style={{ background: chosen.colorHex }}
+						title={chosen.colorHex}
+					/>
+				</span>
+			)}
 			<label className="field">
-				<span>Colour name</span>
-				<input
-					value={colorName}
-					onChange={(e) => setColorName(e.target.value)}
-					placeholder="White"
-				/>
+				<span>Spool size</span>
+				<select value={size} onChange={(e) => setSize(e.target.value)}>
+					{SPOOL_SIZES.map((g) => (
+						<option key={g} value={String(g)}>
+							{fmtGrams(g)}
+						</option>
+					))}
+					<option value="custom">Other…</option>
+				</select>
 			</label>
+			{size === "custom" && (
+				<label className="field">
+					<span>Size (g)</span>
+					<input
+						type="number"
+						value={customSize}
+						min={1}
+						onChange={(e) => setCustomSize(e.target.value)}
+					/>
+				</label>
+			)}
 			<label className="field">
-				<span>Colour</span>
-				<input
-					type="color"
-					value={colorHex}
-					onChange={(e) => setColorHex(e.target.value.toUpperCase())}
-				/>
-			</label>
-			<label className="field">
-				<span>Filament (g)</span>
+				<span>Filament left (g)</span>
 				<input
 					type="number"
-					value={grams}
-					min={1}
-					onChange={(e) => setGrams(Number(e.target.value))}
+					value={left ?? String(grams || "")}
+					min={0}
+					max={grams || undefined}
+					placeholder={grams ? String(grams) : ""}
+					onChange={(e) => setLeft(e.target.value)}
 				/>
 			</label>
 			<ActionButton
 				kind="primary"
 				onClick={async () => {
-					await post("/spools", { material, colorName, colorHex, grams });
-					toast("Spool added.");
+					if (invalid) {
+						toast(
+							leftGrams > grams
+								? "Filament left can't be more than the spool size."
+								: "Enter the spool size and the filament left.",
+							"bad",
+						);
+						return;
+					}
+					const { id } = await post<{ id: string }>("/spools", {
+						...chosen,
+						grams,
+						remainingGrams: leftGrams,
+					});
+					if (printerId) await post(`/printers/${printerId}/spool`, { spoolId: id });
+					toast(printerId ? "Spool added and loaded." : "Spool added.");
 					onDone();
 				}}
 			>
-				Add
+				{printerId ? "Add and load" : "Add"}
 			</ActionButton>
 		</div>
 	);
@@ -1155,7 +1313,9 @@ export function TechSettings({
 						</ActionButton>
 					</div>
 				) : (
-					<p className="muted">The Telegram bot isn't set up on this deployment. See <code>docs/DEPLOYING.md</code>.</p>
+					<p className="muted">
+						The Telegram bot isn't set up on this deployment. See <code>docs/DEPLOYING.md</code>.
+					</p>
 				)}
 			</section>
 

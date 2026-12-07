@@ -203,7 +203,21 @@ function JobCard({ job: j, onChange }: { job: JobSummary; onChange: () => void }
 }
 
 /** One sentence that tells the student what happens next. */
+/** The status sentence, plus the approving technician's comment when they left one. */
 function StatusLine({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boolean }) {
+	return (
+		<>
+			<StatusText job={j} isOwner={isOwner} />
+			{j.approveNote && j.status !== "rejected" && (
+				<p className="note">
+					<b>Lab technician:</b> “{j.approveNote}”
+				</p>
+			)}
+		</>
+	);
+}
+
+function StatusText({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boolean }) {
 	switch (j.status) {
 		case "pending_approval":
 			return <p className="status-line">The lab technician will review it soon.</p>;

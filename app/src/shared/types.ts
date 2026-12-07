@@ -127,6 +127,8 @@ export interface JobSummary {
 	gramsUsed: number | null; // set once a print attempt ended (filament was deducted)
 	collectedAt: number | null;
 	rejectReason: string | null;
+	/** The approving technician's comment to the student, if they left one. */
+	approveNote: string | null;
 	/** Name of the technician who rejected it (captured at decision time). */
 	rejectedBy: string | null;
 	failureReason: string | null;

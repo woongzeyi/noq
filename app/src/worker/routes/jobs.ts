@@ -19,6 +19,7 @@ import {
 import {
 	TECH_REMOVED,
 	closeApprovalMessages,
+	emailConfigured,
 	notifyApprovalRequest,
 	notifyStudent,
 } from "../notify.ts";
@@ -351,15 +352,22 @@ export async function approveJob(
 	jobId: string,
 	techId: string,
 	techName: string,
+	/** Optional comment to the student. */
+	comment = "",
 ) {
 	const t = now();
 	const res = await c.env.DB.prepare(
-		`UPDATE jobs SET status = 'queued', approved_by = ?, updated_at = ? WHERE id = ? AND status = 'pending_approval'`,
+		`UPDATE jobs SET status = 'queued', approved_by = ?, approve_note = ?, updated_at = ? WHERE id = ? AND status = 'pending_approval'`,
 	)
-		.bind(techId, t, jobId)
+		.bind(techId, comment || null, t, jobId)
 		.run();
 	if (!res.meta.changes) return false;
-	await eventStmt(c.env.DB, "approved", `Approved by ${techName}.`, { jobId }).run();
+	await eventStmt(
+		c.env.DB,
+		"approved",
+		`Approved by ${techName}${comment ? `: ${comment}` : "."}`,
+		{ jobId },
+	).run();
 	ctx.bg(notifyStudent(c.env, jobId, "approved", ctx.appUrl));
 	await tick(ctx);
 	// Straight onto a Technician prints printer: the "Please start" alert rewrites the approval
@@ -406,14 +414,20 @@ export async function rejectJob(
 
 jobs.post("/:id/approve", requireTech, async (c) => {
 	const u = c.get("user")!;
-	const ok = await approveJob(c, ctxOf(c), c.req.param("id"), u.id, u.name);
+	const { comment } = await c.req.json<{ comment?: string }>().catch(() => ({ comment: "" }));
+	const note = (comment || "").trim().slice(0, 500);
+	const ok = await approveJob(c, ctxOf(c), c.req.param("id"), u.id, u.name, note);
 	return ok ? c.json({ ok }) : c.json({ error: "This job isn't waiting for approval." }, 409);
 });
 
 jobs.post("/:id/reject", requireTech, async (c) => {
 	const u = c.get("user")!;
-	const { reason } = await c.req.json<{ reason?: string }>().catch(() => ({ reason: "" }));
-	const ok = await rejectJob(c, ctxOf(c), c.req.param("id"), u.name, (reason || "").slice(0, 300));
+	// `comment` from the Approvals page; `reason` from older clients.
+	const { reason, comment } = await c.req
+		.json<{ reason?: string; comment?: string }>()
+		.catch(() => ({ reason: "", comment: "" }));
+	const why = (comment || reason || "").trim().slice(0, 500);
+	const ok = await rejectJob(c, ctxOf(c), c.req.param("id"), u.name, why);
 	return ok ? c.json({ ok }) : c.json({ error: "This job isn't waiting for approval." }, 409);
 });
 
@@ -504,6 +518,21 @@ async function loadForAction(c: Context<AppEnv>) {
 	if (!job) return { user, job: null, isOwner: false, isTech: false };
 	return { user, job, isOwner: job.user_id === user.id, isTech: user.role === "technician" };
 }
+
+/** Technician: email the student again that their print is waiting to be collected. */
+jobs.post("/:id/remind", requireTech, async (c) => {
+	const job = await getJob(c.env.DB, c.req.param("id"));
+	if (!job) return c.json({ error: "Not found." }, 404);
+	if (job.status !== "done" && job.status !== "held")
+		return c.json({ error: "Only finished prints that haven't been collected yet." }, 409);
+	await notifyStudent(c.env, job.id, job.status, c.get("appUrl"));
+	await eventStmt(c.env.DB, "reminded", `Collection reminder emailed by ${c.get("user")!.name}.`, {
+		jobId: job.id,
+	}).run();
+	// Demo accounts are never emailed.
+	const emailSent = emailConfigured(c.env) && !job.owner_email.endsWith("@demo.local");
+	return c.json({ ok: true, emailSent });
+});
 
 /** Manual modes: the technician (tech_manual) or the owner (student_self) has started the print. */
 jobs.post("/:id/started", async (c) => {

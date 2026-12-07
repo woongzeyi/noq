@@ -74,10 +74,10 @@ draft ─► pending_approval ─► queued ─► assigned / slot_offered ─�
 
 1. **Upload:** the student drops in a sliced Bambu Studio `.3mf`. The app reads `Metadata/slice_info.config` for print time, grams, filament type and colour, and the printer model it was sliced for. It also pulls out the plate preview (section 9). A file that hasn't been sliced is rejected with a "slice it in Bambu Studio first" message.
 2. **Pre-print check** (section 10), shown before the student submits.
-3. **Approval:** the technician approves or rejects on the website or from Telegram. The student can withdraw the print until it starts.
+3. **Approval:** the technician approves or rejects on the website or from Telegram. On the website they can add a comment (typed, or one-tap ones like "Needs supports.") that the student sees on the print and in the email: stored as `approve_note` when approved and `reject_reason` when rejected. From Telegram, a reject reason can be sent as a reply. The student can withdraw the print until it starts.
 4. **Queue → printer:** when a suitable printer is free and its plate is clear, the scheduler assigns the job (section 6). Automatic printers start straight away. Technician prints sends a "Please start this print" message, and Students print offers the student a slot.
 5. **Done:** the student is emailed "ready to collect", and the printer waits for its plate to be cleared.
-6. **Collected:** the owner marks it collected, and that frees the printer, because an A1 can't clear its own plate. A technician can instead mark the plate cleared. The print is then **held** ("waiting at the lab") and the student is emailed to pick it up. Either the technician marks it handed over or the student marks it collected.
+6. **Collected:** the owner marks it collected (a technician can email them a reminder), and that frees the printer, because an A1 can't clear its own plate. A technician can instead mark the plate cleared. The print is then **held** ("waiting at the lab") and the student is emailed to pick it up. Either the technician marks it handed over or the student marks it collected.
 7. **Failed or cancelled:** filament is deducted in proportion to progress, and the owner is told. **Print again** puts it back in the queue without a second approval, unless the lab has turned on re-approval. A lab setting decides whether it keeps its place or goes to the back.
 
 ## 6. Scheduling rules
@@ -93,7 +93,7 @@ draft ─► pending_approval ─► queued ─► assigned / slot_offered ─�
 
 ## 7. Filament tracking (replaces the spreadsheet)
 
-- The technician registers **spools** (material, colour, starting grams) and loads each one onto a printer.
+- The technician registers **spools** (picked from a list of common Bambu filaments, or any material and colour; spool size and grams left) and loads each one onto a printer, or adds and loads one straight from the printer's card.
 - **Finished print:** subtract the grams from the `.3mf` estimate.
 - **Failed or cancelled print:** subtract `progress × estimated grams`.
 - **Low stock:** an alert when a spool drops below its threshold (100 g by default). A job that won't fit on the loaded spool waits for one that will.
