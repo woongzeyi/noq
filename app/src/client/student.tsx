@@ -83,20 +83,47 @@ export function MyPrints({ user, demo }: { user: User; demo: boolean }) {
 					<h2 className="section-title">Earlier</h2>
 					<div className="list">
 						{past.map((j) => (
-							<Link key={j.id} to={`/jobs/${j.id}`} className="list-row">
-								<Preview job={j} size="sm" />
-								<div className="grow">
-									<div className="row-title">{j.title}</div>
-									<div className="muted small">
-										{fmtAgo(j.updatedAt)} · {fmtGrams(j.gramsUsed ?? j.estGrams)} {j.material}
-									</div>
-								</div>
-								<StatusBadge status={j.status} />
-							</Link>
+							<PastRow key={j.id} job={j} onChange={reload} />
 						))}
 					</div>
 				</section>
 			)}
+		</div>
+	);
+}
+
+/** A record under "Earlier": collected/finished, withdrawn or rejected. Same compact horizontal
+ *  row for every status: thumbnail far left, then a vertical stack (name, muted time/material,
+ *  Delete below), then the status pill far right. The student can remove their own records with
+ *  confirmation; the technician's audit record is kept server-side. */
+function PastRow({ job: j, onChange }: { job: JobSummary; onChange: () => void }) {
+	const deletable = ["collected", "rejected", "cancelled"].includes(j.status);
+	return (
+		<div className="list-row past-row">
+			<Preview job={j} size="sm" />
+			<div className="past-stack">
+				<Link to={`/jobs/${j.id}`} className="past-info">
+					<div className="row-title">{j.title}</div>
+					<div className="muted small">
+						{fmtAgo(j.updatedAt)} · {fmtGrams(j.gramsUsed ?? j.estGrams)} {j.material}
+					</div>
+				</Link>
+				{deletable && (
+					<ActionButton
+						className="small"
+						kind="primary"
+						confirm={`Remove "${j.title}" from your history? The lab keeps its own record of it.`}
+						onClick={async () => {
+							await post(`/jobs/${j.id}/delete`);
+							toast("Removed from your history.");
+							onChange();
+						}}
+					>
+						Delete
+					</ActionButton>
+				)}
+			</div>
+			<StatusBadge status={j.status} />
 		</div>
 	);
 }

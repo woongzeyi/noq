@@ -70,7 +70,7 @@ describe("matching a job to a printer", () => {
 		const second = await submitJob(alice, A1_WHITE(), { approveWith: tech });
 		expect(second.status).toBe("queued");
 		expect(second.waitingFor).toBe(
-			"Waiting for another print by the same student to finish (1 at a time).",
+			"Waiting for another print by the same student to finish or release its reservation (1 at a time).",
 		);
 	});
 
