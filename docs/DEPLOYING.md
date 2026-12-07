@@ -22,7 +22,7 @@ The repo keeps two long-lived branches: `main` (live) and `staging`. Work on a s
 
 - **Every branch has its own site** a minute or two after it's pushed. Everything works there as it does on staging: demo logins, sample files, uploads and the simulated printers.
 - **Separate data:** the live site, staging and each branch have their own database. A branch's database, `noq-<branch>-db`, is created on its first deploy. Staging and the branch sites share the bucket `noq-staging-files`. Files are stored under unique keys, so they don't collide. Nothing outside `main` touches live data.
-- **Telegram:** live uses `@gweetah_bot` and staging uses `@TestingGweetahBot`. Branch sites have no bot. A bot's webhook can only point at one site. Staging's bot token and webhook secret are set on the staging site in the Cloudflare dashboard, not in this repo. Every message from staging's bot starts with a bold **[STAGING]** line.
+- **Telegram:** live uses `@gweetah_noq_bot` and staging uses `@gweetah_noq_staging_bot`. Branch sites have no bot. A bot's webhook can only point at one site. Staging's bot token and webhook secret are set on the staging site (see [Secrets](#secrets)), not in this repo. Every message from staging's bot starts with a bold **[STAGING]** line.
 - **No cron:** only the live site has the once-a-minute Cron Trigger. Elsewhere, requests run the scheduler at most once a minute (`SITE` is `staging` or `branch`), so simulated printers only move while someone is using the site.
 - **Clean-up:** deleting a branch on GitHub removes its site at once. Its database is deleted the next time any branch site deploys. `scripts/deploy-branch.mjs` removes databases whose branch is gone, and never touches `noq-db` or `noq-staging-db`.
 
