@@ -66,10 +66,15 @@ If a print fails, press **Print again** to put it back in the queue without a se
 
 On 7 December 2026 we ran the app at the makerspace on a real Bambu Lab A1 in **Automatic** mode. When the technician approved a print, the bridge sent it straight to the printer.
 
-<!-- Quote from the lab technician or a student, to add later:
-> *quote*
-> — *name, role*
--->
+We asked the lab technician how it compares with before:
+
+> "The most troublesome is, I need to make sure that all the printer[s are] okay, and tracking all the filaments through the spreadsheet. [Students] will find me [when] I'm not around, … hard to find me."
+
+> "[In] total, 2 or maybe 3 hours … per day. But with this, I just take about 15 to 30 minutes with this app. I don't need a spreadsheet to [track] my filaments because it's already tracked inside the app."
+
+> "I will recommend it to other technical officers to use this kind of app, because … it's really, really helped us a lot."
+
+— Lab technician at the makerspace
 
 ## Under the hood
 
