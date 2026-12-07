@@ -101,22 +101,27 @@ const say = (env: Env, chatId: string, text: string, extra: Record<string, unkno
 		...extra,
 	}) as Promise<{ message_id: number } | null>;
 
-/** The queue as one message: ↑ moves a print up one place, ✖ removes it. */
+/** The queue as one message: tap a print to prioritise it (or undo), ✖ to remove it. */
 async function queueMessage(env: Env): Promise<{ text: string; buttons: TgButton[][] }> {
 	const { results } = await env.DB.prepare(
-		`SELECT j.id, j.title, u.name AS owner FROM jobs j JOIN users u ON u.id = j.user_id
+		`SELECT j.id, j.title, j.previous_priority, u.name AS owner FROM jobs j JOIN users u ON u.id = j.user_id
 		 WHERE j.status = 'queued' ORDER BY j.priority DESC, j.queue_pos ASC LIMIT 20`,
-	).all<{ id: string; title: string; owner: string }>();
+	).all<{ id: string; title: string; previous_priority: number | null; owner: string }>();
 	if (!results.length) return { text: "<b>Queue</b>\n\nThe queue is empty.", buttons: [] };
 	return {
 		text:
 			"<b>Queue</b>\n\n" +
-			results.map((j, n) => `${n + 1}. ${esc(j.title)} (${esc(j.owner)})`).join("\n") +
-			"\n\n↑ moves a print up one place. ✖ removes it and emails the student.",
+			results
+				.map(
+					(j, n) =>
+						`${n + 1}. ${esc(j.title)} (${esc(j.owner)})${j.previous_priority !== null ? " ⭐" : ""}`,
+				)
+				.join("\n") +
+			"\n\n⭐ moves a print to the top (tap again to undo). ✖ removes it and emails the student.",
 		buttons: results.map((j, n) => [
 			{
-				text: `↑ ${n + 1}. ${j.title}`.slice(0, 60),
-				callback_data: `up:${j.id}:q`,
+				text: `${j.previous_priority !== null ? "☆ Undo" : "⭐"} ${n + 1}. ${j.title}`.slice(0, 60),
+				callback_data: `${j.previous_priority !== null ? "untop" : "top"}:${j.id}:q`,
 			},
 			{ text: "✖", callback_data: `cancelask:${j.id}:q` },
 		]),
@@ -352,8 +357,9 @@ tg.post("/webhook", async (c) => {
 						: r === "limit"
 							? "The student already has the most prints waiting."
 							: "It can't be printed again.";
-		} else if (action === "up") {
-			answer = (await movePriority(ctx, jobId, "up")) ?? "Moved up one place ↑";
+		} else if (action === "top" || action === "untop") {
+			const err = await movePriority(ctx, jobId, action === "top" ? "top" : "undo_top");
+			answer = err ?? (action === "top" ? "Moved to the top ⭐" : "Back to its old place");
 		} else {
 			answer = "That button is from an older version. Use the web app.";
 			refresh = false;

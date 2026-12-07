@@ -537,7 +537,7 @@ describe("Telegram bot", () => {
 		expect(mails()).toContain("Print failed: Failed one");
 		await tap(`clear:${r3.id}`);
 
-		// /queue: move up and remove.
+		// /queue: prioritise and remove.
 		await onlyPrinters(tech, [], "simulated");
 		const q1 = await submitJob(kim, A1_WHITE(), { title: "First", approveWith: tech });
 		const q2 = await submitJob(kim, A1_WHITE(), { title: "Second", approveWith: tech });
@@ -545,7 +545,7 @@ describe("Telegram bot", () => {
 		await say("/queue");
 		const list = sent("sendMessage").at(-1);
 		expect(list.text).toMatch(/1\. First[\s\S]*2\. Second/);
-		await tap(`up:${q2.id}:q`);
+		await tap(`top:${q2.id}:q`);
 		expect((await getJob(kim, q2.id)).queuePosition).toBe(1);
 		expect(sent("editMessageText").at(-1).text).toMatch(/1\. Second/);
 		outbound.length = 0;
