@@ -74,7 +74,7 @@ We asked the lab technician how it compares with before:
 >
 > "I will recommend it to other technical officers to use this kind of app, because … it's really, really helped us a lot."
 >
-> — Lab technician at the makerspace
+> — Lab technician at the 3D Printer Hub
 
 ## Under the hood
 
