@@ -1,6 +1,7 @@
 // Estimated start and ready times: plays the queue forward on the slicer's estimates, the same
 // way the scheduler hands out printers (first in line takes the first suitable printer to free up).
-// Estimates only: they move when the queue is reordered, a print fails or a plate waits to be cleared.
+// After each print, the printer waits for someone to clear the plate: the lab's typical wait, from
+// its own history. Estimates only: they move when the queue is reordered or a print fails.
 
 import type { Settings } from "../shared/types.ts";
 import { getSettings, now, type JobRow, type PrinterRow, type SpoolRow } from "./db.ts";
@@ -8,6 +9,11 @@ import { spoolFits } from "./scheduler.ts";
 
 const MYT_OFFSET_MS = 8 * 3600_000; // Malaysia is UTC+8, no daylight saving
 const DAY_MS = 86400_000;
+/** Plate-clearing wait to assume until the lab has enough history of its own. */
+export const DEFAULT_CLEAR_MS = 15 * 60_000;
+const CLEAR_MIN_SAMPLES = 3;
+const CLEAR_SAMPLES = 50; // the most recent clearings used
+const CLEAR_WINDOW_MS = 30 * DAY_MS;
 
 export interface JobEta {
 	startAt: number;
@@ -15,9 +21,9 @@ export interface JobEta {
 }
 
 export interface PrinterEta {
-	/** When the print on it now should end. Null when the printer is offline. */
+	/** When it can take its next print: the print on it ends and the plate is cleared. Null when offline. */
 	freeAt: number | null;
-	/** When the queued prints planned for it should all be done; null when none are planned. */
+	/** When it's free again after the queued prints planned for it; null when none are planned. */
 	bookedUntil: number | null;
 	plannedJobs: number;
 }
@@ -25,6 +31,8 @@ export interface PrinterEta {
 export interface Plan {
 	jobs: Map<string, JobEta>;
 	printers: Map<string, PrinterEta>;
+	/** The plate-clearing wait assumed after each print. */
+	clearMs: number;
 }
 
 export interface PlanInput {
@@ -33,10 +41,20 @@ export interface PlanInput {
 	printers: PrinterRow[];
 	/** Spools loaded on printers. */
 	spools: SpoolRow[];
-	/** Jobs on a printer: assigned, slot_offered or printing. */
+	/** The job each printer has (its current_job_id): on the way, printing, or finished on the plate. */
 	active: JobRow[];
 	/** Queued jobs in scheduling order. */
 	queued: JobRow[];
+	/** How long a finished print typically sits before the plate is cleared. */
+	clearMs: number;
+}
+
+/** The middle of the lab's recent waits between a print finishing and its plate being cleared. */
+export function typicalClearMs(gaps: number[]): number {
+	const g = gaps.filter((x) => x >= 0).toSorted((a, b) => a - b);
+	if (g.length < CLEAR_MIN_SAMPLES) return DEFAULT_CLEAR_MS;
+	const mid = Math.floor(g.length / 2);
+	return g.length % 2 ? g[mid]! : (g[mid - 1]! + g[mid]!) / 2;
 }
 
 /** Wall-clock milliseconds a job needs: simulated printers run at the demo speed. */
@@ -73,7 +91,15 @@ export function fitOpeningHours(
 }
 
 /** Plays the queue forward. Pure, so it can be tested without a database. */
-export function planQueue({ t, settings, printers, spools, active, queued }: PlanInput): Plan {
+export function planQueue({
+	t,
+	settings,
+	printers,
+	spools,
+	active,
+	queued,
+	clearMs,
+}: PlanInput): Plan {
 	const jobs = new Map<string, JobEta>();
 	const free = new Map<string, number>(); // printer id -> when it can take the next print
 	const grams = new Map(spools.map((s) => [s.printer_id!, s.remaining_g]));
@@ -88,14 +114,18 @@ export function planQueue({ t, settings, printers, spools, active, queued }: Pla
 	for (const p of printers) {
 		if (p.status === "offline") continue;
 		const job = active.find((j) => j.id === p.current_job_id);
-		let at = t; // idle, or finished and waiting for the plate to be cleared
-		if (job) {
+		let at = t; // idle with a clear plate
+		if (job && ["assigned", "slot_offered", "printing"].includes(job.status)) {
 			const left =
 				durationMs(job, p, settings) * (1 - (job.status === "printing" ? job.progress : 0));
 			const startAt = job.status === "printing" ? (job.started_at ?? t) : t;
-			at = t + left;
-			jobs.set(job.id, { startAt, readyAt: at });
-			addEnd(job.user_id, at);
+			const readyAt = t + left;
+			jobs.set(job.id, { startAt, readyAt });
+			addEnd(job.user_id, readyAt);
+			at = readyAt + clearMs;
+		} else if (job) {
+			// Finished (or failed) and still on the plate. Overdue: assume someone clears it any moment.
+			at = Math.max(t, (job.finished_at ?? t) + clearMs);
 		}
 		free.set(p.id, at);
 	}
@@ -138,11 +168,11 @@ export function planQueue({ t, settings, printers, spools, active, queued }: Pla
 			const p = freeNow.toSorted((a, b) => a.name.localeCompare(b.name))[0]!;
 			const readyAt = clock + durationMs(job, p, settings);
 			jobs.set(job.id, { startAt: clock, readyAt });
-			addEnd(job.user_id, readyAt);
-			free.set(p.id, readyAt);
+			addEnd(job.user_id, readyAt); // the student's limit counts prints, not plates waiting to be cleared
+			free.set(p.id, readyAt + clearMs);
 			grams.set(p.id, (grams.get(p.id) ?? 0) - job.est_grams);
 			const prev = planned.get(p.id);
-			planned.set(p.id, { count: (prev?.count ?? 0) + 1, until: readyAt });
+			planned.set(p.id, { count: (prev?.count ?? 0) + 1, until: readyAt + clearMs });
 			waiting.pop();
 		}
 		for (const ends of userEnds.values())
@@ -162,30 +192,39 @@ export function planQueue({ t, settings, printers, spools, active, queued }: Pla
 			plannedJobs: plan?.count ?? 0,
 		});
 	}
-	return { jobs, printers: out };
+	return { jobs, printers: out, clearMs };
 }
 
 /** Loads the lab's current state and plans it. */
 export async function estimateTimes(db: D1Database): Promise<Plan> {
-	const [settings, printers, spools, active, queued] = await Promise.all([
+	const t = now();
+	const [settings, printers, spools, active, queued, gaps] = await Promise.all([
 		getSettings(db),
 		db.prepare(`SELECT * FROM printers ORDER BY name`).all<PrinterRow>(),
 		db
 			.prepare(`SELECT * FROM spools WHERE archived = 0 AND printer_id IS NOT NULL`)
 			.all<SpoolRow>(),
-		db
-			.prepare(`SELECT * FROM jobs WHERE status IN ('assigned','slot_offered','printing')`)
-			.all<JobRow>(),
+		db.prepare(`SELECT j.* FROM jobs j JOIN printers p ON p.current_job_id = j.id`).all<JobRow>(),
 		db
 			.prepare(`SELECT * FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`)
 			.all<JobRow>(),
+		// The plate is cleared when a print is collected or a technician takes it off ("held").
+		db
+			.prepare(
+				`SELECT e.created_at - j.finished_at AS gap FROM events e JOIN jobs j ON j.id = e.job_id
+				 WHERE e.type IN ('collected','held') AND j.finished_at IS NOT NULL AND e.created_at > ?
+				 ORDER BY e.created_at DESC LIMIT ${CLEAR_SAMPLES}`,
+			)
+			.bind(t - CLEAR_WINDOW_MS)
+			.all<{ gap: number }>(),
 	]);
 	return planQueue({
-		t: now(),
+		t,
 		settings,
 		printers: printers.results,
 		spools: spools.results,
 		active: active.results,
 		queued: queued.results,
+		clearMs: typicalClearMs(gaps.results.map((r) => r.gap)),
 	});
 }

@@ -2,11 +2,19 @@
 
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS, type JobRow, type PrinterRow, type SpoolRow } from "../src/worker/db.ts";
-import { fitOpeningHours, planQueue } from "../src/worker/eta.ts";
+import {
+	DEFAULT_CLEAR_MS,
+	fitOpeningHours,
+	planQueue,
+	typicalClearMs,
+	type PlanInput,
+} from "../src/worker/eta.ts";
 
 const T = Date.UTC(2026, 11, 7, 2, 0); // 10:00 in Malaysia
 const MIN = 60_000;
 const settings = { ...DEFAULT_SETTINGS, simSpeed: 1 };
+/** Most tests leave out the plate-clearing wait to keep the arithmetic plain. */
+const planNoClear = (input: Omit<PlanInput, "clearMs">) => planQueue({ ...input, clearMs: 0 });
 
 const printer = (id: string, extra: Partial<PrinterRow> = {}) =>
 	({
@@ -45,7 +53,7 @@ const job = (id: string, minutes: number, extra: Partial<JobRow> = {}) =>
 describe("planQueue", () => {
 	it("starts the first queued print when the printing one ends", () => {
 		const running = job("run", 60, { status: "printing", progress: 0.5, started_at: T - 30 * MIN });
-		const plan = planQueue({
+		const plan = planNoClear({
 			t: T,
 			settings,
 			printers: [printer("p1", { status: "printing", current_job_id: "run" })],
@@ -64,7 +72,7 @@ describe("planQueue", () => {
 	});
 
 	it("uses whichever suitable printer frees up first, and skips offline ones", () => {
-		const plan = planQueue({
+		const plan = planNoClear({
 			t: T,
 			settings,
 			printers: [
@@ -84,7 +92,7 @@ describe("planQueue", () => {
 	});
 
 	it("waits for the student's own print when they're at their printing limit", () => {
-		const plan = planQueue({
+		const plan = planNoClear({
 			t: T,
 			settings: { ...settings, maxPrintingPerUser: 1 },
 			printers: [printer("p1", { status: "printing", current_job_id: "mine" }), printer("p2")],
@@ -98,7 +106,7 @@ describe("planQueue", () => {
 	});
 
 	it("lets a later student take a printer while the one ahead waits on their limit", () => {
-		const plan = planQueue({
+		const plan = planNoClear({
 			t: T,
 			settings: { ...settings, maxPrintingPerUser: 1 },
 			printers: [
@@ -117,7 +125,7 @@ describe("planQueue", () => {
 	});
 
 	it("gives no estimate when no printer has the right filament or enough of it", () => {
-		const plan = planQueue({
+		const plan = planNoClear({
 			t: T,
 			settings,
 			printers: [printer("p1")],
@@ -131,7 +139,7 @@ describe("planQueue", () => {
 	});
 
 	it("runs simulated printers at the demo speed", () => {
-		const plan = planQueue({
+		const plan = planNoClear({
 			t: T,
 			settings: { ...settings, simSpeed: 60 },
 			printers: [printer("p1", { mode: "simulated" })],
@@ -141,6 +149,68 @@ describe("planQueue", () => {
 		});
 		expect(plan.jobs.get("a")).toEqual({ startAt: T, readyAt: T + MIN });
 	});
+});
+
+describe("waiting for the plate to be cleared", () => {
+	it("waits for the plate after each print before the next one starts", () => {
+		const plan = planQueue({
+			t: T,
+			settings,
+			printers: [printer("p1", { status: "printing", current_job_id: "run" })],
+			spools: [spool("p1")],
+			active: [job("run", 30, { status: "printing", user_id: "x" })],
+			queued: [job("a", 20), job("b", 10, { user_id: "y" })],
+			clearMs: 15 * MIN,
+		});
+		expect(plan.jobs.get("run")?.readyAt).toBe(T + 30 * MIN); // ready to collect when it finishes
+		expect(plan.jobs.get("a")).toEqual({ startAt: T + 45 * MIN, readyAt: T + 65 * MIN });
+		expect(plan.jobs.get("b")?.startAt).toBe(T + 80 * MIN);
+		expect(plan.printers.get("p1")).toEqual({
+			freeAt: T + 45 * MIN,
+			bookedUntil: T + 105 * MIN, // b ends at 90, then its plate
+			plannedJobs: 2,
+		});
+	});
+
+	it("counts a finished print still on the plate from when it finished, or as any moment if overdue", () => {
+		const plan = planQueue({
+			t: T,
+			settings,
+			printers: [
+				printer("fresh", { status: "awaiting_clear", current_job_id: "f" }),
+				printer("late", { status: "awaiting_clear", current_job_id: "l" }),
+			],
+			spools: [],
+			active: [
+				job("f", 10, { status: "done", finished_at: T - 5 * MIN }),
+				job("l", 10, { status: "done", finished_at: T - 60 * MIN }),
+			],
+			queued: [],
+			clearMs: 15 * MIN,
+		});
+		expect(plan.printers.get("fresh")?.freeAt).toBe(T + 10 * MIN);
+		expect(plan.printers.get("late")?.freeAt).toBe(T);
+	});
+
+	it("doesn't hold a student's next print back while their last one waits to be collected", () => {
+		const plan = planQueue({
+			t: T,
+			settings: { ...settings, maxPrintingPerUser: 1 },
+			printers: [printer("p1", { status: "printing", current_job_id: "mine" }), printer("p2")],
+			spools: [spool("p1"), spool("p2")],
+			active: [job("mine", 30, { status: "printing" })],
+			queued: [job("a", 10)],
+			clearMs: 15 * MIN,
+		});
+		expect(plan.jobs.get("a")?.startAt).toBe(T + 30 * MIN); // on the free p2, once "mine" ends
+	});
+});
+
+describe("typicalClearMs", () => {
+	it("uses the default until there are a few clearings to go on", () =>
+		expect(typicalClearMs([5 * MIN, 7 * MIN])).toBe(DEFAULT_CLEAR_MS));
+	it("takes the middle wait, so one forgotten print doesn't skew it", () =>
+		expect(typicalClearMs([5 * MIN, 300 * MIN, 8 * MIN, 6 * MIN])).toBe(7 * MIN));
 });
 
 describe("fitOpeningHours", () => {
