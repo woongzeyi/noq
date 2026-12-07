@@ -2,10 +2,8 @@
 
 A print queue for a makerspace's shared 3D printers. Students upload a sliced file, a lab technician approves it with one tap, and the job goes to the right free printer. The app tracks filament as it goes, so nobody has to keep a spreadsheet.
 
-| | |
-| --- | --- |
-| **Try the demo** | https://staging-noq.gweetah.workers.dev. Press **Demo** (bottom right) and sign in as a student or a lab technician. The printers are simulated and run 60× faster, so a print finishes in minutes. |
-| **The makerspace's site** | https://noq.gweetah.workers.dev. Sign-in is for Monash email addresses. |
+- **Try the demo:** https://staging-noq.gweetah.workers.dev. Press **Demo** (bottom right) and sign in as a student or a lab technician. The printers are simulated and run 60× faster, so a print finishes in minutes.
+- **The makerspace's site:** https://noq.gweetah.workers.dev. Sign-in is for Monash email addresses.
 
 ![A student checking a print before sending it for approval](docs/images/student-check.png)
 
