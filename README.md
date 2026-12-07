@@ -1,15 +1,15 @@
 # NoQ
 
-A print queue for a makerspace's shared 3D printers. Students upload a sliced file, a lab technician approves it with one tap, and the job goes to the right free printer. The app tracks filament as it goes, so nobody has to keep a spreadsheet.
+A print queue for a 3D printer hub's shared printers. Students upload a sliced file, a lab technician approves it with one tap, and the job goes to the right free printer. The app tracks filament as it goes, so nobody has to keep a spreadsheet.
 
 - **Try the demo:** https://staging-noq.gweetah.workers.dev. Press **Demo** (bottom right) and sign in as a student or a lab technician. The printers are simulated and run 60× faster, so a print finishes in minutes.
-- **The makerspace's site:** https://noq.gweetah.workers.dev. Sign-in is for Monash email addresses.
+- **The 3D Printer Hub's site:** https://noq.gweetah.workers.dev. Sign-in is for Monash email addresses.
 
 ![A student checking a print before sending it for approval](docs/images/student-check.png)
 
 ## Why
 
-At our makerspace, many students share a few Bambu Lab A1 and A1 mini printers. Before this app:
+At our 3D Printer Hub, many students share a few Bambu Lab A1 and A1 mini printers. Before this app:
 
 - **Nobody managed the queue.** Students turned up and hoped a printer was free.
 - **Filament lived in a spreadsheet.** After every print, someone had to subtract the grams it used from that printer's spool. One forgotten entry left the record wrong for good. Fixing it meant opening each print file to look up how much filament it used.
@@ -62,9 +62,9 @@ If a print fails, press **Print again** to put it back in the queue without a se
 | Students | Email, with the plate picture | Approved, not approved, removed from the queue, your turn (Students print mode), printing, ready to collect, waiting at the lab, failed |
 | Technicians | Telegram, email or both | New requests, prints to start by hand, finished and failed prints, low filament, printer problems, and (by email) status changes |
 
-## In use at the makerspace
+## In use at the 3D Printer Hub
 
-On 7 December 2026 we ran the app at the makerspace on a real Bambu Lab A1 in **Automatic** mode. When the technician approved a print, the bridge sent it straight to the printer.
+On 7 December 2026 we ran the app at the 3D Printer Hub on a real Bambu Lab A1 in **Automatic** mode. When the technician approved a print, the bridge sent it straight to the printer.
 
 We asked the lab technician how it compares with before:
 
@@ -82,7 +82,7 @@ A Cloudflare Worker (TypeScript, D1, R2) serves a React app and the API. A Pytho
 
 - [docs/DESIGN.md](docs/DESIGN.md): how it works: print modes, scheduling rules, filament tracking, the job lifecycle.
 - [docs/DEVELOPING.md](docs/DEVELOPING.md): run it locally, tests, where the code is.
-- [docs/DEPLOYING.md](docs/DEPLOYING.md): sites, configuration, secrets, Telegram, setting up a makerspace.
+- [docs/DEPLOYING.md](docs/DEPLOYING.md): sites, configuration, secrets, Telegram, setting up a 3D printer hub.
 - [bridge/README.md](bridge/README.md): automatic printing on Bambu Lab printers.
 
 Originally developed for the **ILMUcode: Jom Bina Hackathon 2026** by Woong Ze Yi, Iun Cia Lhek, Jing Wen Wee and Joelton Lai.

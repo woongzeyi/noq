@@ -59,7 +59,7 @@ export async function sendEmail(env: Env, msg: EmailMessageInput): Promise<boole
 	const html = `<!doctype html><html><body style="margin:0;background:#f4f4f5;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#18181b">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px">
 <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:12px;padding:24px">
-<tr><td style="font-size:13px;color:#71717a;padding-bottom:8px">Makerspace 3D printing</td></tr>
+<tr><td style="font-size:13px;color:#71717a;padding-bottom:8px">3D Printer Hub</td></tr>
 <tr><td style="font-size:20px;font-weight:600;padding-bottom:12px">${esc(msg.heading)}</td></tr>
 ${msg.preview ? `<tr><td style="padding-bottom:16px"><img src="cid:plate-preview" alt="Preview of the print on the plate" width="432" style="width:100%;max-width:432px;border-radius:8px;background:#e4e4e7;display:block"></td></tr>` : ""}
 ${msg.lines.map((l) => `<tr><td style="font-size:15px;line-height:1.5;padding-bottom:8px">${esc(l)}</td></tr>`).join("")}

@@ -2,7 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["paho-mqtt>=2.0", "requests>=2.31"]
 # ///
-"""Bridge between the cloud scheduler and Bambu Lab printers on the makerspace LAN.
+"""Bridge between the cloud scheduler and Bambu Lab printers on the 3D Printer Hub's LAN.
 
 Runs on a laptop on the same network as the printers. It only makes outbound HTTPS
 calls to the web app, so uni firewalls and NAT don't matter.

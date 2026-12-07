@@ -1,6 +1,6 @@
 # Bridge agent
 
-Sends approved jobs to Bambu Lab printers on the makerspace network and reports their progress back to the web app. Only needed for printers in **Automatic** mode.
+Sends approved jobs to Bambu Lab printers on the 3D Printer Hub's network and reports their progress back to the web app. Only needed for printers in **Automatic** mode.
 
 It runs on any laptop (or a Raspberry Pi) on the same network as the printers. It only makes outbound HTTPS requests to the web app, so the uni firewall doesn't need any changes.
 
@@ -30,7 +30,7 @@ uv run bambu_bridge.py config.toml --check
 ```sh
 uv run bambu_bridge.py config.toml --test-print cube.gcode.3mf --printer prn_...
 ```
-Slice a small calibration cube for that printer in Bambu Studio and export it with **File → Export → Export plate sliced file** (the samples in `app/public/samples` are not real G-code). If it doesn't start, the error says why (the printer's reason, or its error code). The defaults worked on the makerspace's A1 (see [Printer protocol](#printer-protocol)); if a different printer or firmware refuses, try these, one at a time, in that printer's block of `config.toml`:
+Slice a small calibration cube for that printer in Bambu Studio and export it with **File → Export → Export plate sliced file** (the samples in `app/public/samples` are not real G-code). If it doesn't start, the error says why (the printer's reason, or its error code). The defaults worked on the 3D Printer Hub's A1 (see [Printer protocol](#printer-protocol)); if a different printer or firmware refuses, try these, one at a time, in that printer's block of `config.toml`:
 1. `url_template = "ftp://{name}"`
 2. `ams_mapping = [0]`
 3. `send_md5 = true`
@@ -64,7 +64,7 @@ These use a fake printer. The real-hardware parts (MQTT over TLS, FTPS) are exer
 
 The protocol comes from community documentation (OpenBambuAPI, `bambulabs_api`), not from Bambu.
 
-On 7 Dec 2026 an approved print went from the web app to the makerspace's Bambu Lab A1 (firmware 01.09) with the default settings; only the printer's details had to be filled in. That run used an earlier version of the bridge with two fixes made on the day: skip the TLS shutdown after an FTPS upload (the A1 never answers it, so the upload hung), and handle each command only once. This version has its own form of both (`storbinary_bambu`, and the web app hands each command out once), but hasn't been run on the printer itself yet.
+On 7 Dec 2026 an approved print went from the web app to the 3D Printer Hub's Bambu Lab A1 (firmware 01.09) with the default settings; only the printer's details had to be filled in. That run used an earlier version of the bridge with two fixes made on the day: skip the TLS shutdown after an FTPS upload (the A1 never answers it, so the upload hung), and handle each command only once. This version has its own form of both (`storbinary_bambu`, and the web app hands each command out once), but hasn't been run on the printer itself yet.
 
 Not tried yet: the A1 mini, printers with an AMS, and other firmware versions. The settings in step 3 cover the parts known to vary:
 - the `url` format of the print command (`file:///sdcard/<name>`; some firmware wants `ftp://<name>`)

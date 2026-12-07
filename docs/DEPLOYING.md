@@ -1,6 +1,6 @@
 # Deploying
 
-How the sites are deployed and configured, and how to set NoQ up at a makerspace. For running it on your own machine, see [DEVELOPING.md](DEVELOPING.md).
+How the sites are deployed and configured, and how to set NoQ up at a 3D printer hub. For running it on your own machine, see [DEVELOPING.md](DEVELOPING.md).
 
 ## Sites
 
@@ -94,7 +94,7 @@ Email is sent through [AgentMail](https://agentmail.to)'s free plan: 3,000 email
 2. That's all for the bot. On its next request (or the live site's next cron run), the site points the bot's webhook at its own `PUBLIC_URL`. It does this again whenever the address, token or webhook secret changes. **Settings → Telegram → Reconnect bot** does the same by hand.
 3. Each technician: open **Settings → Telegram → Link Telegram** and press Start in the chat. A technician who prefers email ticks **Settings → Email** instead of Telegram, or as well. Those alerts go to their sign-in address and count towards the email provider's daily allowance.
 
-## Setting up at a makerspace
+## Setting up at a 3D printer hub
 
 1. Give the live site the `AGENTMAIL_API_KEY` secret (and the Telegram and ILMU ones). Put the technicians' Monash addresses in `TECHNICIAN_EMAILS` and deploy `main`. Sign-in emails must work before demo mode is off, or nobody can sign in.
 2. Sign in as a technician. Add the real printers and spools, and load each spool onto its printer.

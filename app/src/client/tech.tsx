@@ -1505,7 +1505,7 @@ export function TechSettings({
 			<section className="card">
 				<h2 className="section-title">Bridge laptops (automatic printing)</h2>
 				<p className="muted small">
-					The bridge runs on a laptop on the makerspace network and talks to the printers. Create a
+					The bridge runs on a laptop on the 3D Printer Hub's network and talks to the printers. Create a
 					token here and put it in the bridge's config file. See <code>bridge/README.md</code>.
 				</p>
 				<div className="list">
@@ -1540,7 +1540,7 @@ export function TechSettings({
 				)}
 				<ActionButton
 					onClick={async () => {
-						const name = window.prompt("Name for this bridge", "Makerspace laptop");
+						const name = window.prompt("Name for this bridge", "3D Printer Hub laptop");
 						if (name === null) return;
 						const r = await post<{ token: string }>("/bridges", { name });
 						setNewToken(r.token);

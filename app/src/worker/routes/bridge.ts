@@ -1,4 +1,4 @@
-// API for the bridge agent (bridge/bambu_bridge.py) running on a makerspace laptop.
+// API for the bridge agent (bridge/bambu_bridge.py) running on a 3D Printer Hub laptop.
 // The agent only makes outbound HTTPS calls: it polls for commands and pushes printer status.
 
 import { Hono } from "hono";

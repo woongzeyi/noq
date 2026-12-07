@@ -4,7 +4,7 @@ How NoQ works and why it works that way. For using it, see the [README](../READM
 
 ## 1. The problem
 
-At the makerspace, many students share a few Bambu Lab A1 and A1 mini printers. Before this app:
+At the 3D Printer Hub, many students share a few Bambu Lab A1 and A1 mini printers. Before this app:
 
 - Nobody managed the queue. Students turned up and hoped a printer was free.
 - Filament was tracked in a spreadsheet. After every print, someone had to write down how many grams it used and subtract that from the spool on *that* printer.
@@ -39,13 +39,13 @@ Every print needs approval. There is no auto-approve, not even for small jobs.
 │   MQTT over TLS :8883  → status, start, stop        │
 │   FTPS (implicit) :990 → upload the 3MF             │
 └────────────────────────┬────────────────────────────┘
-                         │ makerspace LAN
+                         │ 3D Printer Hub LAN
                  Bambu Lab A1 / A1 mini
                  (LAN-only mode + Developer mode)
 ```
 
 - **Web app:** a Cloudflare Worker serves the React app and the API. Data lives in D1, and `.3mf` files and plate previews in R2. A cron trigger runs the scheduler once a minute, and it also runs after every action.
-- **Bridge:** a Python program on a laptop on the makerspace network. It connects *out* to the web app, so the university firewall and NAT don't matter. It picks up print commands, uploads the file to the printer, starts it, and reports status back. It's only needed for Automatic mode. See [bridge/README.md](../bridge/README.md).
+- **Bridge:** a Python program on a laptop on the 3D Printer Hub's network. It connects *out* to the web app, so the university firewall and NAT don't matter. It picks up print commands, uploads the file to the printer, starts it, and reports status back. It's only needed for Automatic mode. See [bridge/README.md](../bridge/README.md).
 - **The core is generic.** A printer is a resource with capabilities (model, loaded material and colour, grams left) and a way of starting jobs (its mode). The same scheduler could later serve other shared equipment, such as laser cutters or render machines.
 
 ## 4. Print modes
@@ -82,7 +82,7 @@ draft ─► pending_approval ─► queued ─► assigned / slot_offered ─�
 
 ## 6. Scheduling rules
 
-- **One shared queue** for the makerspace. Students don't pick a printer.
+- **One shared queue** for the 3D Printer Hub. Students don't pick a printer.
 - **Eligible printer:** free, plate clear, the right model, the right material and colour loaded (or material only, as a lab setting), and enough grams left on its spool.
 - **Even use:** among eligible printers, pick the one with the fewest print-hours over the last 7 days. A printer is never left idle for the sake of balance: if only one printer can run a job now, it runs there.
 - **Order:** first in, first out. The technician can move a print to the top (and undo it) or step it up and down, but never has to.

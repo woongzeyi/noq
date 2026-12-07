@@ -483,7 +483,7 @@ admin.post("/bridges", async (c) => {
 	await c.env.DB.prepare(
 		`INSERT INTO bridges (id, name, token_hash, created_at) VALUES (?, ?, ?, ?)`,
 	)
-		.bind(id, name?.trim() || "Makerspace laptop", await sha256(token), now())
+		.bind(id, name?.trim() || "3D Printer Hub laptop", await sha256(token), now())
 		.run();
 	return c.json({ id, token });
 });

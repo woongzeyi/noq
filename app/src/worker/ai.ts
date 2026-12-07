@@ -129,7 +129,7 @@ export async function ruleCheck(
 					{
 						role: "system",
 						content: [
-							"You check a student's sliced Bambu Lab 3D print for a university makerspace.",
+							"You check a student's sliced Bambu Lab 3D print for a university 3D printer hub.",
 							"Write two versions of your check, one for each reader, and reply with JSON only:",
 							'{"technician": {"summary": "...", "warnings": ["..."]}, "student": {"summary": "...", "warnings": ["..."]}}',
 							"technician: for the lab technician deciding whether to approve. Summary: one sentence, at most 25 words, on what matters for approval. Warnings: failure risk, waste, wrong printer or material, prints that tie up a printer for long.",
