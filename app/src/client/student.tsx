@@ -34,7 +34,7 @@ const SAMPLES = [
 
 export function MyPrints({ user, demo }: { user: User; demo: boolean }) {
 	const { data, reload } = usePoll<{ jobs: JobSummary[] }>("/jobs");
-	const printers = usePoll<{ printers: Printer[] }>("/printers", 10000);
+	const printers = usePoll<{ printers: Printer[]; plateClearMinutes: number }>("/printers", 10000);
 	const jobs = data?.jobs ?? [];
 	const active = jobs.filter((j) => !["collected", "rejected", "cancelled"].includes(j.status));
 	const past = jobs.filter((j) => ["collected", "rejected", "cancelled"].includes(j.status));
@@ -58,7 +58,12 @@ export function MyPrints({ user, demo }: { user: User; demo: boolean }) {
 				</Link>
 			</header>
 
-			{!!printers.data?.printers.length && <PrinterTimes printers={printers.data.printers} />}
+			{!!printers.data?.printers.length && (
+				<PrinterTimes
+					printers={printers.data.printers}
+					clearMinutes={printers.data.plateClearMinutes}
+				/>
+			)}
 
 			{data && !jobs.length && (
 				<div className="empty">
@@ -96,11 +101,15 @@ export function MyPrints({ user, demo }: { user: User; demo: boolean }) {
 }
 
 /** When each printer is free, from the slicer estimates of what's on it and queued for it. */
-function PrinterTimes({ printers }: { printers: Printer[] }) {
+function PrinterTimes({ printers, clearMinutes }: { printers: Printer[]; clearMinutes: number }) {
 	const soon = (ts: number) => ts - Date.now() < 60_000;
 	return (
 		<section className="card">
 			<h2 className="section-title">When the printers are free (estimated)</h2>
+			<p className="muted small">
+				From the slicer's print times, plus about {clearMinutes} min after each print for it to be
+				collected (how long it usually takes here).
+			</p>
 			<div className="list">
 				{printers.map((p) => (
 					<div key={p.id} className="list-row">
@@ -110,7 +119,9 @@ function PrinterTimes({ printers }: { printers: Printer[] }) {
 								{p.freeAt === null
 									? "Out of use for now."
 									: p.status === "awaiting_clear"
-										? "Finished; free once the plate is cleared."
+										? soon(p.freeAt)
+											? "Finished; free as soon as the plate is cleared."
+											: `Finished; free about ${fmtEta(p.freeAt)}, once the plate is cleared.`
 										: soon(p.freeAt)
 											? "Free now."
 											: `Busy until about ${fmtEta(p.freeAt)}.`}
