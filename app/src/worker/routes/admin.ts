@@ -20,7 +20,7 @@ import {
 	type Audience,
 } from "../db.ts";
 import { resetDemo } from "../demo.ts";
-import { estimateTimes } from "../eta.ts";
+import { estimateTimes, type Plan } from "../eta.ts";
 import { clearBed, tick, usageSeconds7d } from "../scheduler.ts";
 import { audienceOf, ctxOf } from "./ctx.ts";
 
@@ -32,8 +32,11 @@ export const admin = new Hono<AppEnv>();
 admin.get("/printers", async (c) => {
 	if (!c.get("user")) return c.json({ error: "Please sign in." }, 401);
 	await tick(ctxOf(c));
+	const eta = await estimateTimes(c.env.DB);
 	return c.json({
-		printers: await listPrinters(c.env.DB, audienceOf(c)),
+		printers: await listPrinters(c.env.DB, audienceOf(c), eta),
+		/** The plate-clearing wait the estimates assume after each print. */
+		plateClearMinutes: Math.round(eta.clearMs / 60_000),
 		automaticReady: await automaticReady(c.env.DB),
 	});
 });
@@ -49,7 +52,11 @@ const NO_BRIDGE = "Automatic printing needs a bridge laptop. Set one up under Se
 /** Printer states where the mode can change straight away. */
 const IDLE_STATES = ["idle", "offline", "awaiting_clear"];
 
-export async function listPrinters(db: D1Database, audience: Audience): Promise<Printer[]> {
+export async function listPrinters(
+	db: D1Database,
+	audience: Audience,
+	eta: Plan,
+): Promise<Printer[]> {
 	const { results: printers } = await db
 		.prepare(`SELECT * FROM printers ORDER BY name`)
 		.all<PrinterRow>();
@@ -57,7 +64,6 @@ export async function listPrinters(db: D1Database, audience: Audience): Promise<
 		.prepare(`SELECT * FROM spools WHERE archived = 0 AND printer_id IS NOT NULL`)
 		.all<SpoolRow>();
 	const usage = await usageSeconds7d(db);
-	const eta = await estimateTimes(db);
 	const jobIds = printers.map((p) => p.current_job_id).filter((x): x is string => !!x);
 	const jobs = jobIds.length
 		? (
