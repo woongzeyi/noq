@@ -15,7 +15,7 @@ At our 3D Printer Hub, many students share a few Bambu Lab A1 and A1 mini printe
 - **Filament lived in a spreadsheet.** After every print, someone had to subtract the grams it used from that printer's spool. One forgotten entry left the record wrong for good. Fixing it meant opening each print file to look up how much filament it used.
 - **The lab technician is busy.** Any minute the process asks of them has to be worth it.
 
-NoQ keeps the technician's part to one decision: approve or reject, which they can do from a Telegram message. The app handles dispatch, keeps filament up to date and tells students when to collect.
+NoQ keeps the technician's part to one decision: approve or reject, which they can do from a Telegram message or an email. The app handles dispatch, keeps filament up to date and tells students when to collect.
 
 ## How to use it
 
@@ -33,7 +33,7 @@ If a print fails, press **Print again** to put it back in the queue without a se
 
 ### For lab technicians
 
-1. **Approve or reject.** New requests arrive on the **Approvals** page and, if you link Telegram, as a Telegram message with the plate picture and **Approve** and **Reject** buttons. Each request shows the pre-print check's notes, written for you. Add a comment for the student if you like (or tap a quick one such as *Needs supports* or *Please add a brim*); it goes with Approve or Reject. You can download the file too.
+1. **Approve or reject.** New requests arrive on the **Approvals** page and, depending on your settings, by Telegram, by email or both. The Telegram message has the plate picture and **Approve** and **Reject** buttons; the email has the plate picture and a button that opens the request. Each request shows the pre-print check's notes, written for you. Add a comment for the student if you like (or tap a quick one such as *Needs supports* or *Please add a brim*); it goes with Approve or Reject. You can download the file too.
 
    ![The Approvals page, with the pre-print check's notes on each request](docs/images/tech-approvals.png)
 
@@ -68,17 +68,17 @@ On 7 December 2026 we ran the app at the 3D Printer Hub on a real Bambu Lab A1 i
 
 We asked the lab technician how it compares with before:
 
-> "The most troublesome is, I need to make sure that all the printer[s are] okay, and tracking all the filaments through the spreadsheet. [Students] will find me [when] I'm not around, … hard to find me."
+> "The most troublesome part was making sure all the printers were okay and tracking all the filament in the spreadsheet. Students would come looking for me when I wasn't around, and it was hard for them to find me."
 >
-> "[In] total, 2 or maybe 3 hours … per day. But with this, I just take about 15 to 30 minutes with this app. I don't need a spreadsheet to [track] my filaments because it's already tracked inside the app."
+> "In total, it took me 2 or maybe 3 hours a day. With this app, it takes about 15 to 30 minutes. I don't need a spreadsheet to track my filament, because it's already tracked inside the app."
 >
-> "I will recommend it to other technical officers to use this kind of app, because … it's really, really helped us a lot."
+> "I will recommend this kind of app to other technical officers. It has really, really helped us a lot."
 >
 > — Lab technician at the 3D Printer Hub
 
 ## Under the hood
 
-A Cloudflare Worker (TypeScript, D1, R2) serves a React app and the API. A Python bridge on a lab laptop talks to the printers over the local network and only ever connects out to the app. The AI pre-print check uses [ILMU](https://ilmu.ai). Emails go through AgentMail, and technicians can use a Telegram bot.
+A Cloudflare Worker (TypeScript, D1, R2) serves a React app and the API. A Python bridge on a lab laptop talks to the printers over the local network and only ever connects out to the app. The AI pre-print check uses [ILMU](https://ilmu.ai). Emails go through AgentMail, and technicians get their alerts by Telegram, by email or both.
 
 - [docs/DESIGN.md](docs/DESIGN.md): how it works: print modes, scheduling rules, filament tracking, the job lifecycle.
 - [docs/DEVELOPING.md](docs/DEVELOPING.md): run it locally, tests, where the code is.

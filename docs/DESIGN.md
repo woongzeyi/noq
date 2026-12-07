@@ -15,10 +15,10 @@ At the 3D Printer Hub, many students share a few Bambu Lab A1 and A1 mini printe
 
 | User | What they need |
 | --- | --- |
-| **Lab technician** | Approve or reject quickly, from Telegram if possible. Accurate filament stock without the spreadsheet. Printers kept busy and used evenly. As little of their time as possible. |
+| **Lab technician** | Approve or reject quickly, from Telegram or email. Accurate filament stock without the spreadsheet. Printers kept busy and used evenly. As little of their time as possible. |
 | **Student** | Submit a print and know when it's approved, when it prints, and when to collect it, without camping by the printer. |
 
-**The technician's time is scarce.** The only thing they must do is approve or reject, and that works from a Telegram message. Everything else either runs by itself or is done by the student: dispatch, filament and collection. The technician *can* step in anywhere but never *has to*.
+**The technician's time is scarce.** The only thing they must do is approve or reject, and that works from a Telegram message (one tap) or an email (which opens the request). Everything else either runs by itself or is done by the student: dispatch, filament and collection. The technician *can* step in anywhere but never *has to*.
 
 Every print needs approval. There is no auto-approve, not even for small jobs.
 
