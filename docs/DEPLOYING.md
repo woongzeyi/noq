@@ -10,7 +10,7 @@ How the sites are deployed and configured, and how to set NoQ up at a makerspace
 | Staging | `staging` | https://staging-noq.gweetah.workers.dev | On |
 | Branch sites | any other branch | `https://<branch>-noq.gweetah.workers.dev` | On |
 
-All of them are in the team Cloudflare account "Jom-bina Gweetah".
+All of them are in the team Cloudflare account "NoQ Gweetah".
 
 **Pushing deploys automatically** through Cloudflare Workers Builds (root directory `app`). A push to `main` runs `npx cf deploy --force` and changes the live site within a minute or two. Any other branch runs `scripts/deploy-branch.sh`. To check a build, open the Cloudflare dashboard → Workers & Pages → noq → Deployments, or look at the check next to the commit on GitHub.
 
@@ -32,7 +32,7 @@ Use the `cf` CLI (already a dev dependency). The project has no Wrangler config,
 
 ```sh
 cd app
-npx cf auth login     # once; sign in with the account that is a member of "Jom-bina Gweetah"
+npx cf auth login     # once; sign in with the account that is a member of "NoQ Gweetah"
 npx cf deploy
 ```
 
@@ -41,7 +41,7 @@ If your login also has other Cloudflare accounts, keep this project separate wit
 ```sh
 npx cf auth create noq                         # sign in (use a private window if your browser is on another account)
 npx cf auth activate noq /path/to/noq
-npx cf auth whoami                             # inside the repo: should list only "Jom-bina Gweetah"
+npx cf auth whoami                             # inside the repo: should list only "NoQ Gweetah"
 ```
 
 The D1 database `noq-db` and the R2 bucket `noq-files` already exist in the team account (staging uses `noq-staging-db` and `noq-staging-files`). The old addresses (`jom-bina.gweetah.workers.dev` and `staging-jom-bina.gweetah.workers.dev`) redirect to the NoQ ones.

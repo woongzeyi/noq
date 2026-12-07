@@ -37,7 +37,7 @@ export default defineConfig(({ isPreview, mode }) => {
 	// `npm run dev` evaluates the live config locally; it keeps demo mode so the app can be tried there.
 	const localDev = mode === "development";
 	return {
-		// The team account ("Jom-bina Gweetah"). Deploys from a login without access to it fail instead of going elsewhere.
+		// The team account ("NoQ Gweetah"). Deploys from a login without access to it fail instead of going elsewhere.
 		accountId: "ef68f172fa153d01a000c684652fd7ab",
 		worker: {
 			name: "noq",
