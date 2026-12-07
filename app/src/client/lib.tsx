@@ -173,6 +173,11 @@ export function fmtDateTime(ts: number): string {
 	});
 }
 
+/** An estimated time: just the time when it's today, otherwise with the date. */
+export function fmtEta(ts: number): string {
+	return new Date(ts).toDateString() === new Date().toDateString() ? fmtTime(ts) : fmtDateTime(ts);
+}
+
 export const STATUS_LABEL: Record<JobStatus, string> = {
 	draft: "Draft",
 	pending_approval: "Waiting for approval",
