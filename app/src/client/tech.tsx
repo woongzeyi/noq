@@ -32,6 +32,7 @@ import {
 	stockLevel,
 	toast,
 	usePoll,
+	StarIcon,
 	TechCancel,
 } from "./lib.tsx";
 import { JobActions } from "./student.tsx";
@@ -706,8 +707,7 @@ export function Queue() {
 				<div>
 					<h1>Queue</h1>
 					<p className="muted">
-						First come, first served. You can nudge a print up or down one place if it's urgent; you
-						don't have to.
+						First come, first served. You can move a print up if it's urgent; you don't have to.
 					</p>
 				</div>
 			</header>
@@ -730,6 +730,25 @@ export function Queue() {
 								{j.waitingFor && <div className="small waiting-for">On hold: {j.waitingFor}</div>}
 							</Link>
 							<div className="actions tight">
+								{j.wasBoosted ? (
+									<ActionButton
+										kind="ghost"
+										className="icon-btn starred"
+										label="Undo priority (back to its old place)"
+										onClick={move(j, "undo_top")}
+									>
+										<StarIcon filled />
+									</ActionButton>
+								) : (
+									<ActionButton
+										kind="ghost"
+										className="icon-btn"
+										label="Prioritise (move to the top)"
+										onClick={move(j, "top")}
+									>
+										<StarIcon />
+									</ActionButton>
+								)}
 								<ActionButton kind="ghost" onClick={move(j, "up")}>
 									↑
 								</ActionButton>

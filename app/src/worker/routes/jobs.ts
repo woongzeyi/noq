@@ -387,19 +387,16 @@ jobs.post("/:id/reject", requireTech, async (c) => {
 	return ok ? c.json({ ok }) : c.json({ error: "This job isn't waiting for approval." }, 409);
 });
 
-/** Technician: move a queued job up or down one place. The old Top/Undo Top boost was removed —
- *  a stale client calling it gets 409 instead of boosting anything. */
+/** Technician: move a queued job up, down, or to the top. "top" is reversible with "undo_top". */
 jobs.post("/:id/priority", requireTech, async (c) => {
-	const { action } = await c.req.json<{ action: string }>();
-	if (action !== "up" && action !== "down")
-		return c.json({ error: "Only up and down moves are supported." }, 409);
+	const { action } = await c.req.json<{ action: PriorityAction }>();
 	const err = await movePriority(ctxOf(c), c.req.param("id")!, action);
 	return err ? c.json({ error: err }, 409) : c.json({ ok: true });
 });
 
-export type PriorityAction = "up" | "down";
+export type PriorityAction = "top" | "up" | "down" | "normal" | "undo_top";
 
-/** Move a queued print one place; returns an error message, or null when done. */
+/** Move a queued print; returns an error message, or null when done. */
 export async function movePriority(
 	ctx: ReturnType<typeof ctxOf>,
 	id: string,
@@ -408,28 +405,62 @@ export async function movePriority(
 	const db = ctx.env.DB;
 	const { results } = await db
 		.prepare(
-			`SELECT id, priority, queue_pos FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`,
+			`SELECT id, priority, queue_pos, previous_priority, previous_queue_pos FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`,
 		)
-		.all<{ id: string; priority: number; queue_pos: number }>();
+		.all<{
+			id: string;
+			priority: number;
+			queue_pos: number;
+			previous_priority: number | null;
+			previous_queue_pos: number | null;
+		}>();
 	const i = results.findIndex((r) => r.id === id);
 	if (i < 0) return "Only queued jobs can be moved.";
 	const me = results[i]!;
-	const other = results[action === "up" ? i - 1 : i + 1];
-	if (other) {
-		// Swap places (priority and position) with the neighbour, clearing any stale
-		// pre-removal boost metadata so the moved job is no longer flagged as boosted.
-		await db.batch([
-			db
-				.prepare(
-					`UPDATE jobs SET priority = ?, queue_pos = ?, previous_priority = NULL, previous_queue_pos = NULL WHERE id = ?`,
-				)
-				.bind(other.priority, other.queue_pos, me.id),
-			db
-				.prepare(
-					`UPDATE jobs SET priority = ?, queue_pos = ?, previous_priority = NULL, previous_queue_pos = NULL WHERE id = ?`,
-				)
-				.bind(me.priority, me.queue_pos, other.id),
-		]);
+	if (action === "top") {
+		const top = results[0]!;
+		// Repeated Top on an already-boosted job is a no-op: the conditional UPDATE keeps the
+		// original pre-boost spot intact even if two technicians (or double-taps) race.
+		await db
+			.prepare(
+				`UPDATE jobs SET priority = ?, queue_pos = ?, previous_priority = ?, previous_queue_pos = ?
+				 WHERE id = ? AND status = 'queued' AND previous_priority IS NULL`,
+			)
+			.bind(top.priority + 1, me.queue_pos, me.priority, me.queue_pos, id)
+			.run();
+	} else if (action === "undo_top") {
+		// Only reverses a boost; a job that was never boosted keeps its current spot.
+		if (me.previous_priority === null) return "This job hasn't been moved to the top.";
+		// Restores the job's own pre-Top priority/position, whatever other jobs were boosted
+		// since; the guard stops a concurrent second Undo from doing anything.
+		await db
+			.prepare(
+				`UPDATE jobs SET priority = previous_priority, queue_pos = previous_queue_pos,
+				   previous_priority = NULL, previous_queue_pos = NULL
+				 WHERE id = ? AND previous_priority IS NOT NULL`,
+			)
+			.bind(id)
+			.run();
+	} else if (action === "normal") {
+		await db
+			.prepare(
+				`UPDATE jobs SET priority = 0, previous_priority = NULL, previous_queue_pos = NULL WHERE id = ?`,
+			)
+			.bind(id)
+			.run();
+	} else {
+		const other = results[action === "up" ? i - 1 : i + 1];
+		if (other) {
+			// Swap places (priority and position) with the neighbour.
+			await db.batch([
+				db
+					.prepare(`UPDATE jobs SET priority = ?, queue_pos = ? WHERE id = ?`)
+					.bind(other.priority, other.queue_pos, me.id),
+				db
+					.prepare(`UPDATE jobs SET priority = ?, queue_pos = ? WHERE id = ?`)
+					.bind(me.priority, me.queue_pos, other.id),
+			]);
+		}
 	}
 	await tick(ctx);
 	return null;
