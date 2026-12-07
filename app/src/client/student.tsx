@@ -107,8 +107,9 @@ function PrinterTimes({ printers, clearMinutes }: { printers: Printer[]; clearMi
 		<section className="card">
 			<h2 className="section-title">When the printers are free (estimated)</h2>
 			<p className="muted small">
-				From the slicer's print times, plus about {clearMinutes} min after each print for it to be
-				collected (how long it usually takes here).
+				{clearMinutes >= 1
+					? `From the slicer's print times, plus about ${clearMinutes} min after each print for it to be collected (how long it usually takes here).`
+					: "From the slicer's print times. Finished prints here are usually collected straight away."}
 			</p>
 			<div className="list">
 				{printers.map((p) => (
