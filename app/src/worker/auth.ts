@@ -22,6 +22,7 @@ export function toUser(u: UserRow): User {
 		name: u.name,
 		role: u.role,
 		telegramLinked: !!u.telegram_chat_id,
+		emailAlerts: !!u.email_alerts,
 		nameSet: !!u.name_set,
 	};
 }

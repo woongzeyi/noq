@@ -2,11 +2,12 @@
 // Telegram messages, both carrying the plate preview (docs/PROJECT.md 5.8 and 5.9).
 
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
 	emailConfigured,
 	notifyApprovalRequest,
 	notifyStudent,
+	notifyTechnicians,
 	sendEmail,
 } from "../src/worker/notify.ts";
 import {
@@ -355,6 +356,134 @@ describe("student and technician notifications", () => {
 		expect(
 			outbound.filter((o) => o.url.includes("api.telegram.org/bot") && o.url.includes("send")),
 		).toHaveLength(0);
+	});
+
+	afterEach(async () => {
+		await env.DB.prepare(`DELETE FROM users WHERE id = 'usr_labtech'`).run();
+	});
+
+	/** A technician with a real-looking address (demo addresses are never emailed), and no Telegram. */
+	const labTech = async (emailAlerts: boolean) => {
+		await env.DB.prepare(`UPDATE users SET telegram_chat_id = NULL`).run();
+		await env.DB.prepare(`DELETE FROM users WHERE email = 'lab.tech@monash.edu'`).run();
+		await env.DB.prepare(
+			`INSERT INTO users (id, email, name, role, created_at, name_set, email_alerts)
+			 VALUES ('usr_labtech', 'lab.tech@monash.edu', 'Lab Tech', 'technician', ?, 1, ?)`,
+		)
+			.bind(Date.now(), emailAlerts ? 1 : 0)
+			.run();
+	};
+
+	it("lets a technician switch email alerts on and off, but not a student", async () => {
+		const tech = await login("technician");
+		expect((await tech.patch("/me", { emailAlerts: true })).status).toBe(200);
+		expect((await tech.get("/me")).data.user.emailAlerts).toBe(true);
+		expect((await tech.patch("/me", { emailAlerts: false })).status).toBe(200);
+		expect((await tech.get("/me")).data.user.emailAlerts).toBe(false);
+		expect((await (await login("student")).patch("/me", { emailAlerts: true })).status).toBe(403);
+	});
+
+	it("emails technicians who chose email, with a link to approve in the web app", async () => {
+		await labTech(true);
+		const job = await submitJob(await login("student"), A1_WHITE(), { title: "Gear box" });
+		outbound.length = 0;
+		await notifyApprovalRequest(env, job.id, "https://app.test");
+
+		expect(outbound.filter((o) => o.url.includes("api.telegram.org"))).toHaveLength(0);
+		const mails = outbound.filter((o) => o.url.includes("agentmail"));
+		expect(mails).toHaveLength(1);
+		const body = mails[0]!.body as any;
+		expect(body.to).toEqual(["lab.tech@monash.edu"]);
+		expect(body.subject).toBe("New print to approve: Gear box");
+		expect(body.text).toContain("Approve or reject: https://app.test/tech/approvals");
+		expect(body.attachments?.[0]?.content_id).toBe("plate-preview");
+	});
+
+	it("emails technician alerts only when that alert is switched on", async () => {
+		await labTech(true);
+		const tech = await login("technician");
+		const job = await submitJob(await login("student"), A1_WHITE(), { title: "Gear box" });
+		outbound.length = 0;
+		await notifyTechnicians(
+			env,
+			"failed",
+			"A print failed",
+			job.id,
+			"Spaghetti",
+			"https://app.test",
+		);
+		const mail = outbound.find((o) => o.url.includes("agentmail"))!.body as any;
+		expect(mail.subject).toBe("A print failed: Gear box");
+		expect(mail.text).toContain("Spaghetti");
+		expect(mail.text).toContain(`https://app.test/jobs/${job.id}`);
+
+		expect((await tech.put("/settings", { techAlerts: { failed: false } })).status).toBe(200);
+		outbound.length = 0;
+		await notifyTechnicians(env, "failed", "A print failed", job.id, "Again", "https://app.test");
+		expect(outbound.filter((o) => o.url.includes("agentmail"))).toHaveLength(0);
+	});
+
+	it("emails every step Telegram shows, from approval to collection, and lets status emails be switched off", async () => {
+		const settle = () => new Promise((r) => setTimeout(r, 80));
+		await labTech(true);
+		const tech = await login("technician");
+		const alice = await loginByEmail("alice@student.monash.edu", outbound);
+		const techMail = () =>
+			outbound
+				.filter(
+					(o) => o.url.includes("agentmail") && (o.body as any).to[0] === "lab.tech@monash.edu",
+				)
+				.map((o) => (o.body as any).subject);
+
+		const job = await submitJob(alice, A1_WHITE(), { title: "Bracket" });
+		await settle();
+		expect((await tech.post(`/jobs/${job.id}/approve`)).status).toBe(200);
+		await settle();
+		await fastForward(job.id);
+		await getJob(alice, job.id);
+		await settle();
+		expect((await alice.post(`/jobs/${job.id}/collect`)).status).toBe(200);
+		await settle();
+		expect(techMail()).toEqual([
+			"New print to approve: Bracket",
+			"Approved by Demo Technician: Bracket",
+			// Started by the scheduler on a simulated printer: Telegram isn't told either.
+			"Ready to collect: Bracket",
+			"Collected ✅: Bracket",
+		]);
+
+		// Rejected, and withdrawn before approval: one email each.
+		const two = await submitJob(alice, A1_WHITE(), { title: "Two" });
+		const three = await submitJob(alice, A1_WHITE(), { title: "Three" });
+		await settle();
+		outbound.length = 0;
+		await tech.post(`/jobs/${two.id}/reject`, { reason: "Too big" });
+		await alice.post(`/jobs/${three.id}/cancel`);
+		await settle();
+		expect(techMail().toSorted((a, b) => a.localeCompare(b))).toEqual([
+			"Rejected by Demo Technician: Too big: Two",
+			"Withdrawn by the student: Three",
+		]);
+
+		// Switched off: status emails stop, alerts still come.
+		await tech.put("/settings", { techAlerts: { statusUpdates: false } });
+		const four = await submitJob(alice, A1_WHITE(), { title: "Four" });
+		await settle();
+		outbound.length = 0;
+		await tech.post(`/jobs/${four.id}/approve`);
+		await settle();
+		await fastForward(four.id);
+		await getJob(alice, four.id);
+		await settle();
+		expect(techMail()).toEqual(["Ready to collect: Four"]);
+	});
+
+	it("doesn't email technicians who didn't choose email", async () => {
+		await labTech(false);
+		const job = await submitJob(await login("student"), A1_WHITE());
+		outbound.length = 0;
+		await notifyApprovalRequest(env, job.id, "https://app.test");
+		expect(outbound.filter((o) => o.url.includes("agentmail"))).toHaveLength(0);
 	});
 
 	it("shows the sign-in link on screen only when the email couldn't be sent, in demo mode", async () => {

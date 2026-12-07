@@ -8,6 +8,8 @@ export interface User {
 	name: string;
 	role: Role;
 	telegramLinked: boolean;
+	/** Technicians: new print requests and alerts also come by email. */
+	emailAlerts: boolean;
 	/** False until the user has confirmed their name (first sign-in asks for it). */
 	nameSet: boolean;
 }
@@ -150,13 +152,20 @@ export interface Settings {
 	simSpeed: number; // simulated printers: how many times faster than real time
 	/** Ask ILMU for a summary on upload. Off: rule-based warnings only. Every print still needs approval. */
 	aiCheck: boolean;
-	/** Which Telegram alerts technicians get. New print requests always arrive. */
+	/** Which alerts technicians get (Telegram and email). New print requests always arrive. */
 	techAlerts: Record<TechAlert, boolean>;
 	/** "Print again" after a failure goes back to a technician for approval instead of straight into the queue. */
 	retryNeedsApproval: boolean;
 }
 
-export type TechAlert = "manualStart" | "done" | "failed" | "lowFilament" | "printerProblem";
+export type TechAlert =
+	| "manualStart"
+	| "done"
+	| "failed"
+	| "lowFilament"
+	| "printerProblem"
+	/** Email only: what Telegram shows by rewriting its message (approved, started, collected…). */
+	| "statusUpdates";
 
 export interface UsageStats {
 	perPrinter: { printerId: string; name: string; seconds7d: number; grams7d: number }[];

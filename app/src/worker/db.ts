@@ -93,6 +93,7 @@ export const DEFAULT_SETTINGS: Settings = {
 		failed: true,
 		lowFilament: true,
 		printerProblem: true,
+		statusUpdates: true,
 	},
 	retryNeedsApproval: false,
 };
@@ -231,6 +232,7 @@ export interface UserRow {
 	telegram_chat_id: string | null;
 	created_at: number;
 	name_set?: number;
+	email_alerts?: number;
 }
 
 export function spoolFromRow(r: SpoolRow): Spool {

@@ -2,7 +2,7 @@
 // has to run a migration step when deploying. Bump SCHEMA_VERSION and append
 // statements when the schema changes.
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const SCHEMA = [
 	`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
@@ -143,4 +143,6 @@ export const SCHEMA = [
 	`ALTER TABLE printers ADD COLUMN pending_mode TEXT`,
 	// v5: students can hide their own finished/withdrawn/rejected records (technicians still see them).
 	`ALTER TABLE jobs ADD COLUMN deleted_by_owner INTEGER NOT NULL DEFAULT 0`,
+	// v6: a technician can get their alerts by email (instead of, or as well as, Telegram).
+	`ALTER TABLE users ADD COLUMN email_alerts INTEGER NOT NULL DEFAULT 0`,
 ];

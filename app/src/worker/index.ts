@@ -128,7 +128,15 @@ app.post("/auth/logout", async (c) => {
 app.patch("/me", async (c) => {
 	const u = c.get("user");
 	if (!u) return c.json({ error: "Please sign in." }, 401);
-	const { name } = await c.req.json<{ name: string }>();
+	const { name, emailAlerts } = await c.req.json<{ name?: string; emailAlerts?: boolean }>();
+	if (typeof emailAlerts === "boolean") {
+		if (u.role !== "technician")
+			return c.json({ error: "Only lab technicians get alerts by email." }, 403);
+		await c.env.DB.prepare(`UPDATE users SET email_alerts = ? WHERE id = ?`)
+			.bind(emailAlerts ? 1 : 0, u.id)
+			.run();
+	}
+	if (name === undefined && typeof emailAlerts === "boolean") return c.json({ ok: true });
 	if (!name?.trim()) return c.json({ error: "Name can't be empty." }, 400);
 	await c.env.DB.prepare(`UPDATE users SET name = ?, name_set = 1 WHERE id = ?`)
 		.bind(name.trim().slice(0, 60), u.id)

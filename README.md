@@ -12,9 +12,9 @@ Built for the **ILMUcode: Jom Bina Hackathon 2026**. Design and decisions: [docs
 - **Lab technicians** approve or reject on the website or with one tap in Telegram. They can reorder the queue (Top can be undone), remove a print from it with an optional reason (the student is emailed), manage printers and spools, and see filament use per student, printer and month, with a CSV export.
 - **The scheduler** gives each job the free printer with the right model, material, colour and enough filament, choosing the one with the fewest print-hours this week. It keeps first-come-first-served order, per-student limits and opening hours. A job that can't start yet says why on the queue and on the student's page (for example, no green PLA spool in stock), and the pre-print check warns at upload when no spool of the file's colour is in stock.
 - **Four printer modes:** automatic (through the bridge), technician prints, students print in a booked slot, and simulated. One switch on the **Printers** page sets every printer; busy printers switch after their current print, and single printers can still differ. Automatic is greyed out until a bridge laptop has connected.
-- **Lab toggles** (**Settings**): the ILMU pre-print check on or off, whether "Print again" needs a new approval, and which Telegram alerts technicians get (new requests always arrive). Every print needs approval; there is no auto-approve.
-- **Filament** is deducted automatically: in full when a print finishes, in proportion to progress when it fails. Technicians get a Telegram alert when a spool runs low.
-- **Notifications:** students get emails (approved, not approved, removed from the queue, your turn, printing, ready to collect, waiting at the lab, failed) with the plate picture inline. Technicians get Telegram messages for new requests and, unless switched off, prints to start by hand, finished and failed prints, and low filament.
+- **Lab toggles** (**Settings**): the ILMU pre-print check on or off, whether "Print again" needs a new approval, and which alerts technicians get by Telegram or email (new requests always arrive). Every print needs approval; there is no auto-approve.
+- **Filament** is deducted automatically: in full when a print finishes, in proportion to progress when it fails. Technicians get an alert when a spool runs low.
+- **Notifications:** students get emails (approved, not approved, removed from the queue, your turn, printing, ready to collect, waiting at the lab, failed) with the plate picture inline. Technicians get Telegram messages, emails or both (each technician chooses in **Settings**) for new requests and, unless switched off, prints to start by hand, finished and failed prints, low filament and printer problems. Email covers everything Telegram does: the alerts, plus the status changes Telegram shows by rewriting its message (approved, rejected, withdrawn, started, cancelled, plate cleared, handed over, collected). Email can't be edited, so each of those is a new email; they can be switched off on their own (**Settings → Alerts → Status updates by email**). Emails link to the web app instead of carrying Telegram's buttons.
 
 ```
 app/      Web app + API (Cloudflare Workers, D1, R2, React). Everything judges and users touch.
@@ -126,7 +126,7 @@ BRANCH_DB_NAME=jom-bina-<branch>-db BRANCH_DB_ID=<uuid> npx cf previews deploy -
 
 1. Create a bot with @BotFather and set the token, webhook secret and `TELEGRAM_BOT_USERNAME` as above. Redeploy.
 2. Nothing else for the bot: on its next request (or the live site's next cron run) the site points the bot's webhook at its own `PUBLIC_URL`, and does it again whenever the address, token or webhook secret changes. **Settings → Telegram → Reconnect bot** does the same by hand if it's ever needed.
-3. Each technician: **Settings → Telegram → Link Telegram** and press Start in the chat. New print requests now arrive there with Approve and Reject buttons.
+3. Each technician: **Settings → Telegram → Link Telegram** and press Start in the chat. New print requests now arrive there with Approve and Reject buttons. A technician who prefers email ticks **Settings → Email** instead (or as well); the alerts go to their sign-in address and count towards the email provider's daily allowance.
 
 ### Going live at the makerspace
 
@@ -147,7 +147,7 @@ See [bridge/README.md](bridge/README.md): it has a step-by-step checklist for th
 - `app/src/worker/auth.ts`: sign-in links, sessions, who is a technician, the Monash-only rule.
 - `app/src/worker/schema.ts`: the database tables. Bump `SCHEMA_VERSION` and append statements to change them; each site updates itself on its next request.
 - `app/src/worker/threemf.ts`: reads the sliced `.3mf` (time, grams, filament, printer model, plate preview).
-- `app/src/worker/notify.ts`: Telegram (technicians) and email (students), both with the plate preview.
+- `app/src/worker/notify.ts`: Telegram and/or email (technicians) and email (students), all with the plate preview.
 - `app/src/worker/ai.ts`: pre-print check (rules, plus the ILMU API when configured).
 - `app/src/worker/routes/`: HTTP API. `bridge.ts` is the API the bridge agent uses.
 - `app/src/client/`: React UI. `student.tsx` and `tech.tsx` hold the two sides.

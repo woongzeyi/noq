@@ -371,7 +371,7 @@ export async function approveJob(
 		.first<{ status: string; mode: string | null }>();
 	const startAlertOn = (await getSettings(c.env.DB)).techAlerts.manualStart;
 	if (!(startAlertOn && now_?.status === "assigned" && now_.mode === "tech_manual"))
-		ctx.bg(closeApprovalMessages(c.env, jobId, `Approved by ${techName}`));
+		ctx.bg(closeApprovalMessages(c.env, jobId, `Approved by ${techName}`, ctx.appUrl));
 	return true;
 }
 
@@ -394,7 +394,12 @@ export async function rejectJob(
 	}).run();
 	ctx.bg(notifyStudent(c.env, jobId, "rejected", ctx.appUrl));
 	ctx.bg(
-		closeApprovalMessages(c.env, jobId, `Rejected by ${techName}${reason ? `: ${reason}` : ""}`),
+		closeApprovalMessages(
+			c.env,
+			jobId,
+			`Rejected by ${techName}${reason ? `: ${reason}` : ""}`,
+			ctx.appUrl,
+		),
 	);
 	return true;
 }
@@ -666,7 +671,12 @@ export async function cancelJob(
 	if (!ok) return { ok: false, error: "This print can't be cancelled now.", code: 409 };
 	if (job.status === "pending_approval")
 		ctx.bg(
-			closeApprovalMessages(ctx.env, job.id, by.isOwner ? "Withdrawn by the student" : "Removed"),
+			closeApprovalMessages(
+				ctx.env,
+				job.id,
+				by.isOwner ? "Withdrawn by the student" : "Removed",
+				ctx.appUrl,
+			),
 		);
 	// A technician removed someone else's print: tell the student.
 	if (!by.isOwner) ctx.bg(notifyStudent(ctx.env, job.id, "removed", ctx.appUrl));

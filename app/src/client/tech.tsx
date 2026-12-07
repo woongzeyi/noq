@@ -1096,7 +1096,7 @@ export function TechSettings({
 	onUserChange,
 }: {
 	user: User;
-	config: { demo: boolean; telegram: boolean; ai: boolean };
+	config: { demo: boolean; email: boolean; telegram: boolean; ai: boolean };
 	onUserChange: () => void;
 }) {
 	const { data, reload } = usePoll<{ settings: Settings }>("/settings", 0);
@@ -1159,10 +1159,36 @@ export function TechSettings({
 				)}
 			</section>
 
+			<section className="card">
+				<h2 className="section-title">Email</h2>
+				<label className="field checkbox">
+					<input
+						type="checkbox"
+						checked={user.emailAlerts}
+						onChange={async (e) => {
+							await api("/me", { method: "PATCH", json: { emailAlerts: e.target.checked } });
+							toast("Saved.");
+							onUserChange();
+						}}
+					/>
+					<span>
+						Email me new print requests and the alerts below at <strong>{user.email}</strong>
+					</span>
+				</label>
+				<p className="muted small">
+					{config.email
+						? "Use it instead of Telegram or as well. Emails link to the web app to approve and act on prints."
+						: "Email isn't set up on this deployment, so nothing will be sent yet. See the README."}
+				</p>
+			</section>
+
 			{s && (
 				<section className="card">
-					<h2 className="section-title">Telegram alerts</h2>
-					<p className="muted small">New print requests always arrive. Choose the other alerts.</p>
+					<h2 className="section-title">Alerts</h2>
+					<p className="muted small">
+						By Telegram and email, whichever you use. New print requests always arrive. Choose the
+						other alerts.
+					</p>
 					<div className="form-grid">
 						{(
 							[
@@ -1173,6 +1199,10 @@ export function TechSettings({
 								[
 									"printerProblem",
 									"Printer problems (Automatic: paused, couldn't start, bridge laptop gone quiet)",
+								],
+								[
+									"statusUpdates",
+									"Status updates by email: approved, rejected, started, cancelled, collected and so on (Telegram updates its earlier message instead)",
 								],
 							] as const
 						).map(([k, label]) => (

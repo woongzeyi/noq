@@ -1,8 +1,16 @@
-// Notifications: Telegram for technicians, email for students.
-// Both include the plate preview (docs/PROJECT.md section 5.9).
+// Notifications: Telegram and/or email for technicians (each chooses), email for students.
+// All include the plate preview (docs/PROJECT.md section 5.9).
 
 import type { TechAlert } from "../shared/types.ts";
-import { fmtDuration, getJob, getSettings, safeJson, technicians, type JobJoinRow } from "./db.ts";
+import {
+	fmtDuration,
+	getJob,
+	getSettings,
+	safeJson,
+	technicians,
+	type JobJoinRow,
+	type UserRow,
+} from "./db.ts";
 
 export const esc = (s: string) =>
 	s.replace(
@@ -53,7 +61,7 @@ export async function sendEmail(env: Env, msg: EmailMessageInput): Promise<boole
 <table role="presentation" width="480" cellpadding="0" cellspacing="0" style="background:#fff;border-radius:12px;padding:24px">
 <tr><td style="font-size:13px;color:#71717a;padding-bottom:8px">Makerspace 3D printing</td></tr>
 <tr><td style="font-size:20px;font-weight:600;padding-bottom:12px">${esc(msg.heading)}</td></tr>
-${msg.preview ? `<tr><td style="padding-bottom:16px"><img src="cid:plate-preview" alt="Preview of your print on the plate" width="432" style="width:100%;max-width:432px;border-radius:8px;background:#e4e4e7;display:block"></td></tr>` : ""}
+${msg.preview ? `<tr><td style="padding-bottom:16px"><img src="cid:plate-preview" alt="Preview of the print on the plate" width="432" style="width:100%;max-width:432px;border-radius:8px;background:#e4e4e7;display:block"></td></tr>` : ""}
 ${msg.lines.map((l) => `<tr><td style="font-size:15px;line-height:1.5;padding-bottom:8px">${esc(l)}</td></tr>`).join("")}
 ${msg.button ? `<tr><td style="padding-top:12px"><a href="${esc(msg.button.url)}" style="display:inline-block;background:#18181b;color:#fff;text-decoration:none;padding:10px 18px;border-radius:8px;font-size:15px">${esc(msg.button.label)}</a></td></tr>` : ""}
 </table></td></tr></table></body></html>`;
@@ -205,8 +213,18 @@ export async function notifyApprovalRequest(
 	appUrl: string,
 ): Promise<void> {
 	const job = await getJob(env.DB, jobId);
-	if (!job || !telegramConfigured(env)) return;
+	if (!job) return;
 	const photo = await previewBytes(env, job);
+	const url = appUrl || env.PUBLIC_URL || "";
+	await emailTechnicians(
+		env,
+		job,
+		"New print to approve",
+		undefined,
+		url ? { label: "Approve or reject", url: `${url}/tech/approvals` } : undefined,
+		photo,
+	);
+	if (!telegramConfigured(env)) return;
 	const sent: { chatId: string; messageId: number }[] = [];
 	for (const t of await technicians(env.DB)) {
 		if (!t.telegram_chat_id) continue;
@@ -231,14 +249,21 @@ export async function notifyApprovalRequest(
 		.run();
 }
 
-/** Replaces the buttons on earlier approval messages once someone has decided. */
+/**
+ * Replaces the buttons on earlier approval messages once someone has decided (approved, rejected,
+ * withdrawn), and emails the outcome to technicians who get status updates by email.
+ */
 export async function closeApprovalMessages(
 	env: Env,
 	jobId: string,
 	outcome: string,
+	appUrl = "",
 ): Promise<void> {
 	const job = await getJob(env.DB, jobId);
-	if (!job || !telegramConfigured(env)) return;
+	if (!job) return;
+	if ((await getSettings(env.DB)).techAlerts.statusUpdates)
+		await emailTechnicians(env, job, outcome, undefined, printLink(env, job, appUrl), null);
+	if (!telegramConfigured(env)) return;
 	const sent = safeJson<{ chatId: string; messageId: number }[]>(job.telegram_messages, []);
 	const caption = tgText(env, `${jobCaption(job, "Print request")}\n\n<b>${esc(outcome)}</b>`);
 	await Promise.all(sent.map((m) => editMessage(env, m.chatId, m.messageId, caption, [])));
@@ -322,19 +347,28 @@ export async function notifyTechnicians(
 	extra?: string,
 	appUrl = "",
 ): Promise<void> {
-	if (!telegramConfigured(env)) return;
 	if (!(await getSettings(env.DB)).techAlerts[kind]) {
 		// No new message, but keep the one already in the chat true (and its buttons).
-		if (jobId) await refreshJobMessages(env, jobId, appUrl);
+		if (jobId) await refreshJobMessages(env, jobId, appUrl, false);
 		return;
 	}
 	const job = jobId ? await getJob(env.DB, jobId) : null;
+	const photo = job ? await previewBytes(env, job) : null;
+	const url = appUrl || env.PUBLIC_URL || "";
+	await emailTechnicians(
+		env,
+		job,
+		headline,
+		extra,
+		job ? printLink(env, job, appUrl) : url ? { label: "Open the app", url } : undefined,
+		photo,
+	);
+	if (!telegramConfigured(env)) return;
 	const buttons = job ? ((await liveMessage(env, job, appUrl))?.buttons ?? []) : undefined;
 	const edited =
 		job && kind === "manualStart"
 			? await reuseApprovalMessages(env, job, headline, extra, buttons ?? [])
 			: new Set<string>();
-	const photo = job ? await previewBytes(env, job) : null;
 	const caption =
 		(job ? jobCaption(job, headline) : `<b>${esc(headline)}</b>`) +
 		(extra ? `\n\n${esc(extra)}` : "");
@@ -492,11 +526,83 @@ export async function renderJobMessage(
  * technicians' latest Telegram message about it to say so, with the buttons that still make sense.
  * Edits don't ping anyone; new alerts (ready to collect, failed) still come as new messages.
  */
-export async function refreshJobMessages(env: Env, jobId: string, appUrl = ""): Promise<void> {
-	if (!telegramConfigured(env)) return;
+export async function refreshJobMessages(
+	env: Env,
+	jobId: string,
+	appUrl = "",
+	email = true,
+): Promise<void> {
 	const job = await getJob(env.DB, jobId);
 	if (!job) return;
+	if (email) await emailStatusUpdate(env, job, appUrl);
+	if (!telegramConfigured(env)) return;
 	await renderJobMessage(env, job, safeJson<SentMessage[]>(job.telegram_messages, []), appUrl);
+}
+
+// ---------------------------------------------------------------- technician emails
+
+const printLink = (env: Env, job: JobJoinRow, appUrl: string) => {
+	const url = appUrl || env.PUBLIC_URL || "";
+	return url ? { label: "Open this print", url: `${url}/jobs/${job.id}` } : undefined;
+};
+
+/**
+ * Email's version of a Telegram message being rewritten: the print's new status and what just
+ * happened. Email can't edit what it already sent, so each update is a new email, and technicians
+ * can switch these off (Settings → Alerts) without losing the alerts.
+ */
+async function emailStatusUpdate(env: Env, job: JobJoinRow, appUrl: string): Promise<void> {
+	if (!(await getSettings(env.DB)).techAlerts.statusUpdates) return;
+	// Withdrawn or removed before approval: closeApprovalMessages already says so.
+	if (job.status === "cancelled" && job.approved_by === null) return;
+	const live = await liveMessage(env, job, appUrl);
+	if (!live) return;
+	const last = await env.DB.prepare(
+		`SELECT message FROM events WHERE job_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+	)
+		.bind(job.id)
+		.first<{ message: string }>();
+	await emailTechnicians(env, job, live.headline, last?.message, printLink(env, job, appUrl), null);
+}
+
+/** Technicians who chose to get their alerts by email. */
+async function emailTechs(env: Env): Promise<UserRow[]> {
+	return (await technicians(env.DB)).filter((t) => t.email_alerts);
+}
+
+/**
+ * The email version of a technician alert: the same summary as the Telegram message. Email can't
+ * carry the action buttons, so it links to the web app instead. Telegram messages are edited as the
+ * print moves on; emails aren't, so only new alerts are emailed.
+ */
+async function emailTechnicians(
+	env: Env,
+	job: JobJoinRow | null,
+	headline: string,
+	extra: string | undefined,
+	button: { label: string; url: string } | undefined,
+	preview: Uint8Array | null,
+): Promise<void> {
+	const to = await emailTechs(env);
+	if (!to.length) return;
+	const lines: string[] = [];
+	if (job) {
+		const ai = safeJson<{ summary: string; warnings: string[] } | null>(job.ai, null);
+		lines.push(
+			`"${job.title}" by ${job.owner_name}`,
+			`${fmtDuration(job.est_seconds)} · ${job.est_grams.toFixed(1)} g ${job.material} · sliced for ${job.printer_model || "unknown printer"}`,
+		);
+		if (job.note) lines.push(`Note: ${job.note}`);
+		if (ai?.warnings.length) lines.push(...ai.warnings.map((w) => `⚠️ ${w}`));
+		else if (ai?.summary) lines.push(`✅ ${ai.summary}`);
+	}
+	if (extra) lines.push(...extra.split(/\n+/).filter(Boolean));
+	const subject = !job || headline.includes(job.title) ? headline : `${headline}: ${job.title}`;
+	await Promise.all(
+		to.map((t) =>
+			sendEmail(env, { to: t.email, subject, heading: headline, lines, button, preview }),
+		),
+	);
 }
 
 // ---------------------------------------------------------------- student emails

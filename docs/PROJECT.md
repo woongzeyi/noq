@@ -154,7 +154,7 @@ submitted ─► pending_approval ─► queued ─► (slot_offered) ─► pri
 
 | Who | Channels | Messages |
 | --- | --- | --- |
-| Lab technician | **Telegram** + website | New job to approve, with buttons. Ready to collect. Failures. Low filament |
+| Lab technician | **Telegram** and/or **email** (each technician chooses) + website | New job to approve, with buttons. Ready to collect. Failures. Low filament |
 | Student | **Email** + website | Approved or rejected. Slot offered (self-print). Printing. Ready to collect. Failed |
 
 Every job-related message includes the **plate preview** (section 5.9).
