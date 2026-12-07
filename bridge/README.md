@@ -64,7 +64,7 @@ These use a fake printer. The real-hardware parts (MQTT over TLS, FTPS) are exer
 
 The protocol comes from community documentation (OpenBambuAPI, `bambulabs_api`), not from Bambu.
 
-On 7 Dec 2026 an approved print went from the web app to the 3D Printer Hub's Bambu Lab A1 (firmware 01.09) with the default settings; only the printer's details had to be filled in. That run used an earlier version of the bridge with two fixes made on the day: skip the TLS shutdown after an FTPS upload (the A1 never answers it, so the upload hung), and handle each command only once. This version has its own form of both (`storbinary_bambu`, and the web app hands each command out once), but hasn't been run on the printer itself yet.
+On 7 Dec 2026 an approved print went from the web app to the 3D Printer Hub's Bambu Lab A1 (firmware 01.09) with the default settings; only the printer's details had to be filled in. Two things the printer needed: the bridge skips the TLS shutdown after an FTPS upload (the A1 never answers it, so the upload would hang), and each command is handled only once. This version of the bridge has also been tested on the printer through the staging site.
 
 Not tried yet: the A1 mini, printers with an AMS, and other firmware versions. The settings in step 3 cover the parts known to vary:
 - the `url` format of the print command (`file:///sdcard/<name>`; some firmware wants `ftp://<name>`)
