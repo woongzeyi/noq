@@ -73,12 +73,15 @@ read -rs V && npx cf workers secrets update AGENTMAIL_API_KEY --worker noq --typ
 
 Each `read -rs V` waits for you to paste the value without showing it, so it doesn't end up on screen or in your shell history. Secrets survive later deploys.
 
-These commands set secrets on the **live site only**. Each site keeps its own secrets, through later pushes too. To give a staging or branch site its secrets, put them in `app/.dev.vars` (git-ignored, one `NAME=value` per line). Then check out that branch and deploy it by hand with the file:
+These commands set secrets on the **live site only**. Each site keeps its own secrets, through later pushes too. To give a staging or branch site its secrets, put all of them in a git-ignored file such as `app/.dev.vars.staging-all` (one `NAME=value` per line: the AgentMail and ILMU keys, plus that site's Telegram token and webhook secret). Then check out that branch and deploy it by hand with the file:
 
 ```sh
 cd app
-npx cf d1 list --name noq-<branch>-db        # copy the uuid (skip for staging)
-BRANCH_DB_NAME=noq-<branch>-db BRANCH_DB_ID=<uuid> npx cf previews deploy --secrets-file .dev.vars
+# Staging:
+npx cf previews deploy --preview-name staging --secrets-file .dev.vars.staging-all
+# A branch site: find its database first.
+npx cf d1 list --name noq-<branch>-db        # copy the uuid
+BRANCH_DB_NAME=noq-<branch>-db BRANCH_DB_ID=<uuid> npx cf previews deploy --secrets-file .dev.vars.<branch>
 ```
 
 ### Email
