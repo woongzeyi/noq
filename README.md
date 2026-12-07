@@ -64,11 +64,12 @@ If a print fails, press **Print again** to put it back in the queue without a se
 
 ## In use at the makerspace
 
-<!-- TODO(team): replace this block with what happened at the makerspace session on 7 Dec 2026. -->
 On 7 December 2026 we ran the app at the makerspace on a real Bambu Lab A1 in **Automatic** mode. When the technician approved a print, the bridge sent it straight to the printer.
 
-> *TODO: quote from the lab technician or a student.*
-> — *TODO: name, role*
+<!-- Quote from the lab technician or a student, to add later:
+> *quote*
+> — *name, role*
+-->
 
 ## Under the hood
 
