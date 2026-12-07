@@ -24,7 +24,7 @@ const slug = (name) =>
 		.slice(0, 40) || "unnamed";
 const dbName = (name) => `noq-${slug(name)}-db`;
 /** Never deleted by the sweep, whatever the branch list says. */
-const KEEP = new Set(["jom-bina-db", "jom-bina-staging-db"]);
+const KEEP = new Set(["noq-db", "noq-staging-db"]);
 
 // 1. This branch's database.
 if (branch !== "staging") {
@@ -57,7 +57,7 @@ try {
 		throw new Error(`unexpected branch list: ${heads.join(", ") || "(empty)"}`);
 	const wanted = new Set(heads.map(dbName));
 	const orphans = json(cf("d1", "list")).filter(
-		(d) => /^(noq|jom-bina)-.+-db$/.test(d.name) && !KEEP.has(d.name) && !wanted.has(d.name),
+		(d) => /^noq-.+-db$/.test(d.name) && !KEEP.has(d.name) && !wanted.has(d.name),
 	);
 	for (const d of orphans) {
 		cf("d1", "delete", d.uuid, "--force");

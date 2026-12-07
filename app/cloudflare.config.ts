@@ -53,19 +53,18 @@ export default defineConfig(({ isPreview, mode }) => {
 			env: {
 				DB:
 					site === "live"
-						? bindings.d1({ name: "jom-bina-db", id: "abee4326-d8c9-4ffb-912e-f8a50bd34156" })
+						? bindings.d1({ name: "noq-db", id: "b9908517-90ee-4916-b9a7-16ccc61a9409" })
 						: site === "staging"
 							? bindings.d1({
-									name: "jom-bina-staging-db",
-									id: "e958465f-bac2-4999-aabb-61b234a5cdcc",
+									name: "noq-staging-db",
+									id: "f632e85c-8bca-46eb-9d1c-ea951c3f70f1",
 								})
 							: // scripts/deploy-branch.mjs finds or creates this branch's database and passes its ID.
 								bindings.d1({
 									name: process.env.BRANCH_DB_NAME ?? `noq-${slug(currentBranch())}-db`,
 									id: process.env.BRANCH_DB_ID,
 								}),
-				// D1 databases and R2 buckets can't be renamed, so they keep the project's first name (jom-bina).
-				FILES: bindings.r2({ name: live ? "jom-bina-files" : "jom-bina-staging-files" }),
+				FILES: bindings.r2({ name: live ? "noq-files" : "noq-staging-files" }),
 
 				// Demo logins, sample files, seeded data and simulated printers. On everywhere except the live
 				// site (main). Sign-in on live then needs EMAIL_FROM (and TECHNICIAN_EMAILS) set up.

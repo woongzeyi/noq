@@ -21,10 +21,10 @@ All of them are in the team Cloudflare account "Jom-bina Gweetah".
 The repo keeps two long-lived branches: `main` (live) and `staging`. Work on a short-lived branch and merge it into `staging` to try it alongside everyone else's changes. Then merge `staging` into `main`. Delete a branch once it's merged.
 
 - **Every branch has its own site** a minute or two after it's pushed. Everything works there as it does on staging: demo logins, sample files, uploads and the simulated printers.
-- **Separate data:** the live site, staging and each branch have their own database. A branch's database, `noq-<branch>-db`, is created on its first deploy. Staging and the branch sites share the bucket `jom-bina-staging-files`. Files are stored under unique keys, so they don't collide. Nothing outside `main` touches live data.
+- **Separate data:** the live site, staging and each branch have their own database. A branch's database, `noq-<branch>-db`, is created on its first deploy. Staging and the branch sites share the bucket `noq-staging-files`. Files are stored under unique keys, so they don't collide. Nothing outside `main` touches live data.
 - **Telegram:** live uses `@gweetah_bot` and staging uses `@TestingGweetahBot`. Branch sites have no bot. A bot's webhook can only point at one site. Staging's bot token and webhook secret are set on the staging site in the Cloudflare dashboard, not in this repo. Every message from staging's bot starts with a bold **[STAGING]** line.
 - **No cron:** only the live site has the once-a-minute Cron Trigger. Elsewhere, requests run the scheduler at most once a minute (`SITE` is `staging` or `branch`), so simulated printers only move while someone is using the site.
-- **Clean-up:** deleting a branch on GitHub removes its site at once. Its database is deleted the next time any branch site deploys. `scripts/deploy-branch.mjs` removes databases whose branch is gone, and never touches `jom-bina-db` or `jom-bina-staging-db`.
+- **Clean-up:** deleting a branch on GitHub removes its site at once. Its database is deleted the next time any branch site deploys. `scripts/deploy-branch.mjs` removes databases whose branch is gone, and never touches `noq-db` or `noq-staging-db`.
 
 ## Deploying by hand
 
@@ -39,12 +39,12 @@ npx cf deploy
 If your login also has other Cloudflare accounts, keep this project separate with a named profile bound to the repo folder:
 
 ```sh
-npx cf auth create jom-bina                    # sign in (use a private window if your browser is on another account)
-npx cf auth activate jom-bina /path/to/noq
+npx cf auth create noq                         # sign in (use a private window if your browser is on another account)
+npx cf auth activate noq /path/to/noq
 npx cf auth whoami                             # inside the repo: should list only "Jom-bina Gweetah"
 ```
 
-The D1 database `jom-bina-db` and the R2 bucket `jom-bina-files` already exist in the team account. They keep the project's first name, jom-bina, because D1 databases and R2 buckets can't be renamed. The old addresses (`jom-bina.gweetah.workers.dev` and `staging-jom-bina.gweetah.workers.dev`) redirect to the NoQ ones.
+The D1 database `noq-db` and the R2 bucket `noq-files` already exist in the team account (staging uses `noq-staging-db` and `noq-staging-files`). The old addresses (`jom-bina.gweetah.workers.dev` and `staging-jom-bina.gweetah.workers.dev`) redirect to the NoQ ones.
 
 ## Configuration
 
