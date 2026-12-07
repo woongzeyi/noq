@@ -159,7 +159,7 @@ function PastRow({ job: j, onChange }: { job: JobSummary; onChange: () => void }
 					<ActionButton
 						className="small"
 						kind="primary"
-						confirm={`Remove "${j.title}" from your history? The lab keeps its own record of it.`}
+						confirm={`Remove "${j.title}" from your history? The hub keeps its own record of it.`}
 						onClick={async () => {
 							await post(`/jobs/${j.id}/delete`);
 							toast("Removed from your history.");
@@ -257,7 +257,7 @@ function StatusText({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boo
 		case "slot_offered":
 			return (
 				<p className="status-line strong">
-					{isOwner ? "Go to the lab and start it" : `${j.ownerName} has a slot to start it`} on{" "}
+					{isOwner ? "Go to the hub and start it" : `${j.ownerName} has a slot to start it`} on{" "}
 					{j.printerName} before {j.slotExpiresAt ? fmtTime(j.slotExpiresAt) : "the slot ends"}.
 				</p>
 			);
@@ -295,7 +295,7 @@ function StatusText({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boo
 				<p className="status-line strong">
 					{isOwner
 						? "The lab technician took it off the printer and is keeping it for you. Go to the lab and ask for it. If you've already found it, tap Collected."
-						: `Off the printer and waiting at the lab. Mark it handed over when ${j.ownerName} picks it up.`}
+						: `Off the printer and waiting at the hub. Mark it handed over when ${j.ownerName} picks it up.`}
 				</p>
 			);
 		case "failed":
@@ -694,7 +694,7 @@ export function NewPrint({ demo }: { demo: boolean }) {
 			<div className="help">
 				<h2 className="section-title">How to get the right file</h2>
 				<ol>
-					<li>Open your model in Bambu Studio and pick the lab's printer (A1 or A1 mini).</li>
+					<li>Open your model in Bambu Studio and pick the hub's printer (A1 or A1 mini).</li>
 					<li>
 						Click <b>Slice plate</b>.
 					</li>

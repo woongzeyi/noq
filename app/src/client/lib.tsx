@@ -187,7 +187,7 @@ export const STATUS_LABEL: Record<JobStatus, string> = {
 	slot_offered: "Your turn to print",
 	printing: "Printing",
 	done: "Ready to collect",
-	held: "Waiting at the lab",
+	held: "Waiting at the hub",
 	collected: "Collected",
 	failed: "Failed",
 	cancelled: "Cancelled",

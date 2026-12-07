@@ -293,7 +293,7 @@ tg.post("/webhook", async (c) => {
 			if (ok) answer = "Handed to the student 🤝";
 		} else if (action === "hold") {
 			if (await clearBed(ctx, jobId, tech.id))
-				answer = "Printer freed. The student is emailed to pick it up at the lab.";
+				answer = "Printer freed. The student is emailed to pick it up at the hub.";
 		} else if (action === "started") {
 			const manual = job.printer_mode === "tech_manual" || job.printer_mode === "student_self";
 			if (manual && (await startPrinting(ctx, jobId, `marked by ${tech.name}`)))

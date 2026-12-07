@@ -98,7 +98,7 @@ const NEEDS_YOU: Record<string, (j: JobSummary) => string | null> = {
 	assigned: (j) => (j.printerMode === "tech_manual" ? `Start it on ${j.printerName}` : null),
 	done: (j) =>
 		`Finished on ${j.printerName ?? "the printer"}: hand it over or take it off the plate`,
-	held: () => "Waiting at the lab: hand it over when the student comes",
+	held: () => "Waiting at the hub: hand it over when the student comes",
 };
 
 function NeedsYou() {
@@ -156,7 +156,7 @@ function LabGlance() {
 	];
 	return (
 		<section>
-			<h2 className="section-title">The lab right now</h2>
+			<h2 className="section-title">The hub right now</h2>
 			<div className="glance">
 				{tiles.map((t) => (
 					<Link
@@ -838,7 +838,7 @@ export function Queue() {
 			</section>
 			{held.length > 0 && (
 				<section>
-					<h2 className="section-title">Waiting at the lab ({held.length})</h2>
+					<h2 className="section-title">Waiting at the hub ({held.length})</h2>
 					<p className="muted small">
 						Taken off the printer. Hand each one over when its student comes for it.
 					</p>

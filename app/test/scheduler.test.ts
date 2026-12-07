@@ -50,7 +50,7 @@ describe("matching a job to a printer", () => {
 		expect(green.waitingFor).toBe("No green PLA spool with 12 g left in stock.");
 		const gone = await submitJob(alice, A1_WHITE({ model: "C11" }), { approveWith: tech });
 		expect(gone.waitingFor).toMatch(
-			/^The lab has no .* printer, which this file was sliced for\.$/,
+			/^The hub has no .* printer, which this file was sliced for\.$/,
 		);
 
 		// Both A1s busy: a white job just waits for one of them.

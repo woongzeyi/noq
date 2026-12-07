@@ -628,7 +628,7 @@ jobs.post("/:id/collect", async (c) => {
 jobs.post("/:id/handover", requireTech, async (c) => {
 	const user = c.get("user")!;
 	const ok = await handOver(ctxOf(c), c.req.param("id"), user.id, user.name);
-	return ok ? c.json({ ok }) : c.json({ error: "This print isn't waiting at the lab." }, 409);
+	return ok ? c.json({ ok }) : c.json({ error: "This print isn't waiting at the hub." }, 409);
 });
 
 jobs.post("/:id/requeue", async (c) => {

@@ -48,7 +48,7 @@ describe("rule checks (no ILMU key)", () => {
 	it("warns when the file is sliced for a printer the lab doesn't have, or for no printer", async () => {
 		expect(
 			(await prePrintCheck(noKey, parse3mf(make3mf({ model: "C12" })), "p1s.3mf")).warnings,
-		).toContainEqual(expect.stringMatching(/Sliced for P1S, but the lab has/));
+		).toContainEqual(expect.stringMatching(/Sliced for P1S, but the hub has/));
 		expect(
 			(await prePrintCheck(noKey, parse3mf(make3mf({ model: "" })), "x.3mf")).warnings,
 		).toContainEqual(expect.stringMatching(/doesn't say which printer/));

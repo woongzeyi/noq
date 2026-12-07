@@ -227,8 +227,8 @@ export async function waitingReasons(db: D1Database, jobs: JobRow[]): Promise<Ma
 			reason = `Waiting for opening hours (${settings.openingHours.open}–${settings.openingHours.close}): it has to finish before closing.`;
 		else if (!models.length)
 			reason = model
-				? `The lab has no ${model} printer, which this file was sliced for.`
-				: "The lab has no printers yet.";
+				? `The hub has no ${model} printer, which this file was sliced for.`
+				: "The hub has no printers yet.";
 		else if (!spools.some((s) => spoolFits(settings, s, job)))
 			reason = `No ${what} spool with ${Math.ceil(job.est_grams)} g left in stock.`;
 		else if (!ready.length)
@@ -573,7 +573,7 @@ export async function finishJob(
 				"done",
 				`Ready to collect: ${job.title}`,
 				jobId,
-				`${printerName ?? "The printer"} finished. Hand it to the student, or take it off the plate to free the printer and keep it at the lab (the student gets an email).`,
+				`${printerName ?? "The printer"} finished. Hand it to the student, or take it off the plate to free the printer and keep it at the hub (the student gets an email).`,
 				ctx.appUrl,
 			),
 		);
@@ -648,7 +648,7 @@ export async function clearBed(
 			db,
 			hold ? "held" : "collected",
 			hold
-				? `Taken off the plate by ${by?.name ?? "a technician"}; waiting at the lab to be picked up.`
+				? `Taken off the plate by ${by?.name ?? "a technician"}; waiting at the hub to be picked up.`
 				: job.status !== "done"
 					? "Plate cleared."
 					: byUserId === job.user_id

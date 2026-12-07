@@ -47,7 +47,7 @@ export async function ruleCheck(
 		);
 	if (p.printerModel && printers.length && !printers.some((x) => x.model === p.printerModel))
 		warnings.push(
-			`Sliced for ${p.printerModel}, but the lab has ${[...new Set(printers.map((x) => x.model))].join(", ")}.`,
+			`Sliced for ${p.printerModel}, but the hub has ${[...new Set(printers.map((x) => x.model))].join(", ")}.`,
 		);
 	if (!p.printerModel) warnings.push("The file doesn't say which printer it was sliced for.");
 	const matching = spools.filter((s) => s.material.toUpperCase() === p.material.toUpperCase());
@@ -57,7 +57,7 @@ export async function ruleCheck(
 	if (!matching.length) warnings.push(`No ${p.material} spool in stock.`);
 	else if (strict && !sameColour.length)
 		warnings.push(
-			`No ${colour} ${p.material} spool in stock (there's ${[...new Set(matching.map((s) => colourName(s.color_hex)))].join(", ")}). It won't print until one is added or the lab matches by material only.`,
+			`No ${colour} ${p.material} spool in stock (there's ${[...new Set(matching.map((s) => colourName(s.color_hex)))].join(", ")}). It won't print until one is added or the hub matches by material only.`,
 		);
 	else if (!(strict ? sameColour : matching).some((s) => s.remaining_g >= p.estGrams))
 		warnings.push(
