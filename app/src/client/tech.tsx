@@ -26,6 +26,7 @@ import {
 	fmtAgo,
 	fmtDateTime,
 	fmtDuration,
+	fmtEta,
 	fmtGrams,
 	fmtTime,
 	post,
@@ -476,8 +477,10 @@ function PrinterCard({
 						)}
 						{j.status === "printing" && (
 							<div className="muted small">
-								{Math.round(j.progress * 100)}% · {fmtDuration(j.estSeconds * (1 - j.progress))}{" "}
-								left
+								{Math.round(j.progress * 100)}% ·{" "}
+								{j.estReadyAt !== null
+									? `about ${fmtDuration(Math.max(0, (j.estReadyAt - Date.now()) / 1000))} left, done about ${fmtEta(j.estReadyAt)}`
+									: `${fmtDuration(j.estSeconds * (1 - j.progress))} left`}
 							</div>
 						)}
 						{j.status === "slot_offered" && j.slotExpiresAt && (
@@ -491,6 +494,13 @@ function PrinterCard({
 			) : (
 				<p className="muted small printer-empty">
 					{p.status === "offline" ? "Out of rotation." : "Nothing on it."}
+				</p>
+			)}
+
+			{p.bookedUntil !== null && (
+				<p className="muted small">
+					Then {p.plannedJobs} queued print{p.plannedJobs > 1 ? "s" : ""}, until about{" "}
+					{fmtEta(p.bookedUntil)} (estimated).
 				</p>
 			)}
 
@@ -726,6 +736,7 @@ export function Queue() {
 								<div className="muted small">
 									{j.ownerName} · {fmtDuration(j.estSeconds)} · <ColourDot hex={j.colorHex} />{" "}
 									{fmtGrams(j.estGrams)} {j.material} · {j.printerModel}
+									{j.estStartAt !== null && ` · starts about ${fmtEta(j.estStartAt)}`}
 								</div>
 								{j.waitingFor && <div className="small waiting-for">On hold: {j.waitingFor}</div>}
 							</Link>

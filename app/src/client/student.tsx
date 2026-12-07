@@ -14,6 +14,7 @@ import {
 	fmtAgo,
 	fmtDateTime,
 	fmtDuration,
+	fmtEta,
 	fmtGrams,
 	fmtTime,
 	navigate,
@@ -57,6 +58,8 @@ export function MyPrints({ user, demo }: { user: User; demo: boolean }) {
 				</Link>
 			</header>
 
+			{!!printers.data?.printers.length && <PrinterTimes printers={printers.data.printers} />}
+
 			{data && !jobs.length && (
 				<div className="empty">
 					<h2>No prints yet</h2>
@@ -89,6 +92,36 @@ export function MyPrints({ user, demo }: { user: User; demo: boolean }) {
 				</section>
 			)}
 		</div>
+	);
+}
+
+/** When each printer is free, from the slicer estimates of what's on it and queued for it. */
+function PrinterTimes({ printers }: { printers: Printer[] }) {
+	const soon = (ts: number) => ts - Date.now() < 60_000;
+	return (
+		<section className="card">
+			<h2 className="section-title">When the printers are free (estimated)</h2>
+			<div className="list">
+				{printers.map((p) => (
+					<div key={p.id} className="list-row">
+						<div className="grow">
+							<div className="row-title">{p.name}</div>
+							<div className="muted small">
+								{p.freeAt === null
+									? "Out of use for now."
+									: p.status === "awaiting_clear"
+										? "Finished; free once the plate is cleared."
+										: soon(p.freeAt)
+											? "Free now."
+											: `Busy until about ${fmtEta(p.freeAt)}.`}
+								{p.bookedUntil !== null &&
+									` Then ${p.plannedJobs} queued print${p.plannedJobs > 1 ? "s" : ""}, until about ${fmtEta(p.bookedUntil)}.`}
+							</div>
+						</div>
+					</div>
+				))}
+			</div>
+		</section>
 	);
 }
 
@@ -160,15 +193,27 @@ function StatusLine({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boo
 	switch (j.status) {
 		case "pending_approval":
 			return <p className="status-line">The lab technician will review it soon.</p>;
-		case "queued":
+		case "queued": {
+			const eta = j.estStartAt !== null && j.estReadyAt !== null && (
+				<span className="muted small">
+					{" "}
+					Should start about {fmtEta(j.estStartAt)} and be ready to collect about{" "}
+					{fmtEta(j.estReadyAt)} (estimated).
+				</span>
+			);
 			return j.waitingFor ? (
-				<p className="status-line">On hold: {j.waitingFor}</p>
+				<p className="status-line">
+					On hold: {j.waitingFor}
+					{eta}
+				</p>
 			) : (
 				<p className="status-line">
 					{j.queuePosition === 1 ? "Next in line" : `Position ${j.queuePosition} in the queue`}. It
 					starts on the first free printer with {j.material} loaded.
+					{eta}
 				</p>
 			);
+		}
 		case "assigned":
 			return (
 				<p className="status-line">
@@ -187,12 +232,19 @@ function StatusLine({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boo
 				</p>
 			);
 		case "printing": {
-			const left = Math.max(0, j.estSeconds * (1 - j.progress));
+			// The estimate is in wall-clock time (simulated printers run faster than the slicer's time).
+			const left = Math.max(
+				0,
+				j.estReadyAt !== null
+					? (j.estReadyAt - Date.now()) / 1000
+					: j.estSeconds * (1 - j.progress),
+			);
 			return (
 				<div className="status-line">
 					<ProgressBar value={j.progress} label="Print progress" />
 					<span className="muted small">
 						{Math.round(j.progress * 100)}% · about {fmtDuration(left)} left
+						{j.estReadyAt !== null && `, ready about ${fmtEta(j.estReadyAt)}`}
 						{j.printerMode === "tech_manual" || j.printerMode === "student_self"
 							? " (from the slicer's estimate)"
 							: ""}

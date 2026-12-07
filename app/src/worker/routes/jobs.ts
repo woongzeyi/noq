@@ -22,6 +22,7 @@ import {
 	notifyApprovalRequest,
 	notifyStudent,
 } from "../notify.ts";
+import { estimateTimes } from "../eta.ts";
 import {
 	clearBed,
 	discardFinished,
@@ -226,10 +227,13 @@ jobs.get("/", async (c) => {
 	}
 	const pos = await queuePositions(c.env.DB);
 	const why = await waitingReasons(c.env.DB, rows);
+	const eta = (await estimateTimes(c.env.DB)).jobs;
 	return c.json({
 		jobs: rows.map((r) => ({
 			...jobFromRow(r, pos.get(r.id) ?? null, audienceOf(c)),
 			waitingFor: why.get(r.id) ?? null,
+			estStartAt: eta.get(r.id)?.startAt ?? null,
+			estReadyAt: eta.get(r.id)?.readyAt ?? null,
 		})),
 	});
 });
@@ -247,10 +251,13 @@ jobs.get("/:id", async (c) => {
 		.bind(job.id)
 		.all<JobEvent>();
 	const why = await waitingReasons(c.env.DB, [job]);
+	const eta = (await estimateTimes(c.env.DB)).jobs.get(job.id);
 	return c.json({
 		job: {
 			...jobFromRow(job, pos.get(job.id) ?? null, audienceOf(c)),
 			waitingFor: why.get(job.id) ?? null,
+			estStartAt: eta?.startAt ?? null,
+			estReadyAt: eta?.readyAt ?? null,
 		},
 		events,
 	});
