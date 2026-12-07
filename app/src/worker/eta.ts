@@ -208,12 +208,15 @@ export async function estimateTimes(db: D1Database): Promise<Plan> {
 		db
 			.prepare(`SELECT * FROM jobs WHERE status = 'queued' ORDER BY priority DESC, queue_pos ASC`)
 			.all<JobRow>(),
-		// The plate is cleared when a print is collected or a technician takes it off ("held").
+		// The plate is cleared when a print is collected or a technician takes it off ("held"). Only prints
+		// that finished normally count: a cancelled or failed one is cleared as it stops, which says nothing
+		// about how long finished prints wait. A held print's later hand-over isn't a clearing: first event only.
 		db
 			.prepare(
-				`SELECT e.created_at - j.finished_at AS gap FROM events e JOIN jobs j ON j.id = e.job_id
-				 WHERE e.type IN ('collected','held') AND j.finished_at IS NOT NULL AND e.created_at > ?
-				 ORDER BY e.created_at DESC LIMIT ${CLEAR_SAMPLES}`,
+				`SELECT MIN(e.created_at) - j.finished_at AS gap FROM events e JOIN jobs j ON j.id = e.job_id
+				 WHERE e.type IN ('collected','held') AND j.status IN ('collected','held')
+				   AND j.finished_at IS NOT NULL AND e.created_at > ?
+				 GROUP BY j.id ORDER BY MIN(e.created_at) DESC LIMIT ${CLEAR_SAMPLES}`,
 			)
 			.bind(t - CLEAR_WINDOW_MS)
 			.all<{ gap: number }>(),
