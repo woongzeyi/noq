@@ -124,7 +124,7 @@ Rules catch the obvious things: a print over 6 hours or 150 g, part of the model
 
 ## 11. Limitations
 
-- **Automatic mode** has been run on one real Bambu Lab A1 (7 Dec 2026). It hasn't been tried on an A1 mini or with an AMS, and the printer protocol comes from community documentation, not from Bambu (see [bridge/README.md](../bridge/README.md#printer-protocol)).
+- **Automatic mode** has run a real print on one Bambu Lab A1 (7 Dec 2026), using an earlier version of the bridge with two fixes made on the day. The current bridge has its own form of those fixes but hasn't been on the printer yet. It hasn't been tried on an A1 mini or with an AMS, and the printer protocol comes from community documentation, not from Bambu (see [bridge/README.md](../bridge/README.md#printer-protocol)).
 - **Emails** use AgentMail's free plan: 100 a day, with an AgentMail footer. Staging and live share the same AgentMail and ILMU keys. Branch sites have neither, so there emails are only logged and the check uses rules only.
 - **Sign-in** is limited to Monash addresses in code (`app/src/worker/auth.ts`).
 - **Tests** cover the API, scheduler, file parsing, emails, Telegram and the bridge (against a fake printer). The React screens are checked by hand.

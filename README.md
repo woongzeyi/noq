@@ -81,4 +81,4 @@ A Cloudflare Worker (TypeScript, D1, R2) serves a React app and the API. A Pytho
 - [docs/DEPLOYING.md](docs/DEPLOYING.md): sites, configuration, secrets, Telegram, setting up a makerspace.
 - [bridge/README.md](bridge/README.md): automatic printing on Bambu Lab printers.
 
-Originally developed for the **ILMUcode: Jom Bina Hackathon 2026** by Woong Ze Yi, Rainbow, Jing Wen Wee and Joelton Lai.
+Originally developed for the **ILMUcode: Jom Bina Hackathon 2026** by Woong Ze Yi, Iun Cia Lhek, Jing Wen Wee and Joelton Lai.
