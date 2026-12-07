@@ -192,6 +192,69 @@ describe("waiting for the plate to be cleared", () => {
 		expect(plan.printers.get("late")?.freeAt).toBe(T);
 	});
 
+	it("plans nothing new for an automatic printer whose bridge isn't reporting in", () => {
+		const plan = planNoClear({
+			t: T,
+			settings,
+			printers: [
+				printer("p1", { mode: "auto", last_seen_at: T - 10 * MIN }),
+				printer("p2", {
+					mode: "auto",
+					last_seen_at: T - 10 * MIN,
+					status: "printing",
+					current_job_id: "run",
+				}),
+				printer("p3", {
+					mode: "auto",
+					last_seen_at: T - 10_000,
+					status: "printing",
+					current_job_id: "r3",
+				}),
+			],
+			spools: [spool("p1"), spool("p2"), spool("p3")],
+			active: [
+				job("run", 30, { status: "printing", started_at: T }),
+				job("r3", 20, { status: "printing", started_at: T }),
+			],
+			queued: [job("a", 10, { user_id: "v" })],
+		});
+		// Its own print still gets an estimate, but queued prints go to the printer that's connected.
+		expect(plan.jobs.get("run")).toEqual({ startAt: T, readyAt: T + 30 * MIN });
+		expect(plan.jobs.get("a")).toEqual({ startAt: T + 20 * MIN, readyAt: T + 30 * MIN });
+		expect(plan.printers.get("p1")?.freeAt).toBeNull();
+		expect(plan.printers.get("p2")?.freeAt).toBeNull();
+	});
+
+	it("waits for the plate on a printer whose plate isn't marked clear", () => {
+		const plan = planQueue({
+			t: T,
+			settings,
+			printers: [printer("p1", { status: "awaiting_clear", bed_clear: 0 })],
+			spools: [spool("p1")],
+			active: [],
+			queued: [job("a", 10)],
+			clearMs: 5 * MIN,
+		});
+		expect(plan.jobs.get("a")).toEqual({ startAt: T + 5 * MIN, readyAt: T + 15 * MIN });
+	});
+
+	it("checks closing time with the slicer's time on simulated printers, as the scheduler does", () => {
+		const plan = planNoClear({
+			t: T, // 10:00 in Malaysia
+			settings: {
+				...settings,
+				simSpeed: 10,
+				openingHours: { enabled: true, open: "09:00", close: "17:00" },
+			},
+			printers: [printer("p1", { mode: "simulated" })],
+			spools: [spool("p1")],
+			active: [],
+			queued: [job("a", 8 * 60 - 30)], // 7.5 h by the slicer: past 17:00 if started now
+		});
+		const nextOpen = T + 23 * 60 * MIN; // 09:00 tomorrow
+		expect(plan.jobs.get("a")).toEqual({ startAt: nextOpen, readyAt: nextOpen + 45 * MIN });
+	});
+
 	it("doesn't hold a student's next print back while their last one waits to be collected", () => {
 		const plan = planQueue({
 			t: T,

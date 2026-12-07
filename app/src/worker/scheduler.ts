@@ -176,13 +176,14 @@ export function spoolFits(settings: Settings, s: SpoolRow, job: JobRow): boolean
 	return s.remaining_g >= job.est_grams;
 }
 
+/** False for an automatic printer whose bridge laptop hasn't reported in lately: it can't be sent work. */
+export function bridgeLive(p: PrinterRow, t: number): boolean {
+	return p.mode !== "auto" || (p.last_seen_at !== null && t - p.last_seen_at < BRIDGE_STALE_MS);
+}
+
 /** Printers the scheduler may hand a job to right now: idle, plate cleared, bridge seen recently. */
 function isFree(p: PrinterRow, t: number): boolean {
-	return (
-		p.status === "idle" &&
-		!!p.bed_clear &&
-		(p.mode !== "auto" || (p.last_seen_at !== null && t - p.last_seen_at < BRIDGE_STALE_MS))
-	);
+	return p.status === "idle" && !!p.bed_clear && bridgeLive(p, t);
 }
 
 /**
@@ -234,9 +235,12 @@ export async function waitingReasons(db: D1Database, jobs: JobRow[]): Promise<Ma
 			reason = `Needs a ${what} spool loaded on ${models.length > 1 ? (model ? `an ${model} printer` : "a printer") : models[0]!.name}.`;
 		else if (!ready.some((p) => isFree(p, t))) {
 			const names = ready.map((p) => p.name).join(" or ");
+			const are = ready.length > 1 ? "are" : "is";
 			reason = ready.every((p) => p.status === "offline")
-				? `${names} ${ready.length > 1 ? "are" : "is"} offline.`
-				: `Waiting for ${names} to be free.`;
+				? `${names} ${are} offline.`
+				: ready.every((p) => p.status === "offline" || !bridgeLive(p, t))
+					? `${names} ${are} not connected right now (the bridge laptop isn't reporting in).`
+					: `Waiting for ${names} to be free.`;
 		}
 		if (reason) out.set(job.id, reason);
 	}

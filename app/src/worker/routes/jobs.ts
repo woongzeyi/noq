@@ -22,7 +22,7 @@ import {
 	notifyApprovalRequest,
 	notifyStudent,
 } from "../notify.ts";
-import { estimateTimes } from "../eta.ts";
+import { estimateTimes, type JobEta } from "../eta.ts";
 import {
 	clearBed,
 	discardFinished,
@@ -225,9 +225,11 @@ jobs.get("/", async (c) => {
 				.all<JobJoinRow>()
 		).results;
 	}
-	const pos = await queuePositions(c.env.DB);
-	const why = await waitingReasons(c.env.DB, rows);
-	const eta = (await estimateTimes(c.env.DB)).jobs;
+	const [pos, why, eta] = await Promise.all([
+		queuePositions(c.env.DB),
+		waitingReasons(c.env.DB, rows),
+		estimatesFor(c.env.DB, rows),
+	]);
 	return c.json({
 		jobs: rows.map((r) => ({
 			...jobFromRow(r, pos.get(r.id) ?? null, audienceOf(c)),
@@ -237,6 +239,19 @@ jobs.get("/", async (c) => {
 		})),
 	});
 });
+
+/** Statuses that get an estimated start or ready time. */
+const ESTIMATED = ["queued", "assigned", "slot_offered", "printing"];
+
+/** Estimates for these jobs; skips planning the whole lab when none of them can have one (e.g. only past prints). */
+async function estimatesFor(
+	db: D1Database,
+	rows: { status: string }[],
+): Promise<Map<string, JobEta>> {
+	return rows.some((r) => ESTIMATED.includes(r.status))
+		? (await estimateTimes(db)).jobs
+		: new Map();
+}
 
 jobs.get("/:id", async (c) => {
 	const user = c.get("user")!;
@@ -250,8 +265,11 @@ jobs.get("/:id", async (c) => {
 	)
 		.bind(job.id)
 		.all<JobEvent>();
-	const why = await waitingReasons(c.env.DB, [job]);
-	const eta = (await estimateTimes(c.env.DB)).jobs.get(job.id);
+	const [why, plan] = await Promise.all([
+		waitingReasons(c.env.DB, [job]),
+		estimatesFor(c.env.DB, [job]),
+	]);
+	const eta = plan.get(job.id);
 	return c.json({
 		job: {
 			...jobFromRow(job, pos.get(job.id) ?? null, audienceOf(c)),

@@ -738,7 +738,11 @@ export function Queue() {
 									{fmtGrams(j.estGrams)} {j.material} · {j.printerModel}
 									{j.estStartAt !== null && ` · starts about ${fmtEta(j.estStartAt)}`}
 								</div>
-								{j.waitingFor && <div className="small waiting-for">On hold: {j.waitingFor}</div>}
+								{j.waitingFor && (
+									<div className="small waiting-for">
+										{j.estStartAt !== null ? "Waiting" : "On hold"}: {j.waitingFor}
+									</div>
+								)}
 							</Link>
 							<div className="actions tight">
 								{j.wasBoosted ? (

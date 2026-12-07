@@ -118,7 +118,9 @@ function PrinterTimes({ printers, clearMinutes }: { printers: Printer[]; clearMi
 							<div className="row-title">{p.name}</div>
 							<div className="muted small">
 								{p.freeAt === null
-									? "Out of use for now."
+									? p.status === "offline"
+										? "Out of use for now."
+										: "Not connected right now, so it can't take new prints."
 									: p.status === "awaiting_clear"
 										? soon(p.freeAt)
 											? "Finished; free as soon as the plate is cleared."
@@ -213,9 +215,11 @@ function StatusLine({ job: j, isOwner = true }: { job: JobSummary; isOwner?: boo
 					{fmtEta(j.estReadyAt)} (estimated).
 				</span>
 			);
+			// With an estimate the wait has an end in sight (e.g. their other print finishing), so it's
+			// "waiting", not "on hold".
 			return j.waitingFor ? (
 				<p className="status-line">
-					On hold: {j.waitingFor}
+					{eta ? "Waiting" : "On hold"}: {j.waitingFor}
 					{eta}
 				</p>
 			) : (

@@ -5,7 +5,7 @@
 
 import type { Settings } from "../shared/types.ts";
 import { getSettings, now, type JobRow, type PrinterRow, type SpoolRow } from "./db.ts";
-import { spoolFits } from "./scheduler.ts";
+import { bridgeLive, spoolFits } from "./scheduler.ts";
 
 const MYT_OFFSET_MS = 8 * 3600_000; // Malaysia is UTC+8, no daylight saving
 const DAY_MS = 86400_000;
@@ -21,7 +21,10 @@ export interface JobEta {
 }
 
 export interface PrinterEta {
-	/** When it can take its next print: the print on it ends and the plate is cleared. Null when offline. */
+	/**
+	 * When it can take its next print: the print on it ends and the plate is cleared. Null when it can't
+	 * take work: offline, or an automatic printer whose bridge laptop isn't reporting in.
+	 */
 	freeAt: number | null;
 	/** When it's free again after the queued prints planned for it; null when none are planned. */
 	bookedUntil: number | null;
@@ -57,11 +60,17 @@ export function typicalClearMs(gaps: number[]): number {
 	return g.length % 2 ? g[mid]! : (g[mid - 1]! + g[mid]!) / 2;
 }
 
-/** Wall-clock milliseconds a job needs: simulated printers run at the demo speed. */
+/**
+ * Wall-clock milliseconds a job needs: simulated printers run at the demo speed. Only for when it
+ * ends: the opening-hours check uses the slicer's own time, as the scheduler does.
+ */
 function durationMs(job: JobRow, printer: PrinterRow, settings: Settings): number {
 	const speed = printer.mode === "simulated" ? Math.max(1, settings.simSpeed) : 1;
 	return (Math.max(0, job.est_seconds) * 1000) / speed;
 }
+
+/** The slicer's time, unscaled: what the scheduler checks against closing time. */
+const slicerMs = (job: JobRow) => Math.max(0, job.est_seconds) * 1000;
 
 const toMin = (hhmm: string) => {
 	const [h, m] = hhmm.split(":").map(Number);
@@ -123,10 +132,13 @@ export function planQueue({
 			jobs.set(job.id, { startAt, readyAt });
 			addEnd(job.user_id, readyAt);
 			at = readyAt + clearMs;
-		} else if (job) {
+		} else if (job || p.status === "awaiting_clear" || !p.bed_clear) {
 			// Finished (or failed) and still on the plate. Overdue: assume someone clears it any moment.
-			at = Math.max(t, (job.finished_at ?? t) + clearMs);
+			at = Math.max(t, (job?.finished_at ?? t) + clearMs);
 		}
+		// The scheduler won't send work to an automatic printer it can't reach. Its current print still
+		// gets an estimate above, but nothing new is planned for it until the bridge is back.
+		if (!bridgeLive(p, t)) continue;
 		free.set(p.id, at);
 	}
 	const freeAt = new Map(free);
@@ -149,17 +161,13 @@ export function planQueue({
 				if (job.printer_model && p.model !== job.printer_model) return false;
 				if (!spoolFits(settings, { ...spool, remaining_g: grams.get(p.id) ?? 0 }, job))
 					return false;
-				return fitOpeningHours(clock, durationMs(job, p, settings), settings.openingHours) !== null;
+				return fitOpeningHours(clock, slicerMs(job), settings.openingHours) !== null;
 			});
 			if (!suitable.length) continue; // on hold: no printer can take it, so no estimate
 			waiting.push(job);
 			if (onPrinters(job.user_id, clock) >= limit) continue; // the next print end wakes it
 			const startsAt = (p: PrinterRow) =>
-				fitOpeningHours(
-					Math.max(clock, free.get(p.id)!),
-					durationMs(job, p, settings),
-					settings.openingHours,
-				)!;
+				fitOpeningHours(Math.max(clock, free.get(p.id)!), slicerMs(job), settings.openingHours)!;
 			const freeNow = suitable.filter((p) => startsAt(p) === clock);
 			if (!freeNow.length) {
 				next = Math.min(next, ...suitable.map(startsAt));
