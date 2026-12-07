@@ -88,7 +88,7 @@ export default defineConfig(({ isPreview, mode }) => {
 				EMAIL_FROM: bindings.text("gweetah@agentmail.to"),
 				// Comma-separated emails that get the technician role on first login. Sign-in only accepts
 				// @student.monash.edu and @monash.edu addresses (src/worker/auth.ts), so these must be Monash too.
-				TECHNICIAN_EMAILS: bindings.text(""),
+				TECHNICIAN_EMAILS: bindings.text("Khilal.Othman@monash.edu,Fadhlur.Rahman@monash.edu"),
 				// ILMU's OpenAI-compatible endpoint and model for the AI pre-print check. The check only uses them
 				// when the ILMU_API_KEY secret is set too; without it, it falls back to rule-based warnings.
 				ILMU_API_BASE: bindings.text("https://api.ilmu.ai/v1"),
