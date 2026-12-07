@@ -36,6 +36,11 @@ export interface Printer {
 	lastSeenAt: number | null; // auto mode: last status from the bridge
 	usageSeconds7d: number;
 	currentJob: JobSummary | null;
+	/** Estimated end of the print on it now (now if nothing is on it). Null when offline. */
+	freeAt: number | null;
+	/** Estimated end of the queued prints planned for it. Null when none are planned. */
+	bookedUntil: number | null;
+	plannedJobs: number;
 }
 
 export interface Spool {
@@ -106,6 +111,10 @@ export interface JobSummary {
 	queuePosition: number | null; // 1-based position among queued jobs
 	/** Queued jobs only: why it hasn't started, e.g. no spool of its colour. Null when it's just waiting its turn. */
 	waitingFor: string | null;
+	/** Estimated (queued) or actual (on a printer) start, from the slicer estimates. Null when unknown. */
+	estStartAt: number | null;
+	/** Estimated time it's ready to collect. Null when unknown (e.g. on hold). */
+	estReadyAt: number | null;
 	priority: number;
 	/** True while a technician "Top" boost is active (it can be undone back to the old spot). */
 	wasBoosted: boolean;

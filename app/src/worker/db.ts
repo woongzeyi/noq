@@ -304,6 +304,8 @@ export function jobFromRow(
 		printerModelName: r.printer_model_name,
 		queuePosition,
 		waitingFor: null,
+		estStartAt: null,
+		estReadyAt: null,
 		priority: r.priority,
 		wasBoosted: r.previous_priority !== null,
 		progress: r.progress,

@@ -20,6 +20,7 @@ import {
 	type Audience,
 } from "../db.ts";
 import { resetDemo } from "../demo.ts";
+import { estimateTimes } from "../eta.ts";
 import { clearBed, tick, usageSeconds7d } from "../scheduler.ts";
 import { audienceOf, ctxOf } from "./ctx.ts";
 
@@ -56,6 +57,7 @@ export async function listPrinters(db: D1Database, audience: Audience): Promise<
 		.prepare(`SELECT * FROM spools WHERE archived = 0 AND printer_id IS NOT NULL`)
 		.all<SpoolRow>();
 	const usage = await usageSeconds7d(db);
+	const eta = await estimateTimes(db);
 	const jobIds = printers.map((p) => p.current_job_id).filter((x): x is string => !!x);
 	const jobs = jobIds.length
 		? (
@@ -80,7 +82,16 @@ export async function listPrinters(db: D1Database, audience: Audience): Promise<
 			spool: spool ? spoolFromRow(spool) : null,
 			lastSeenAt: p.last_seen_at,
 			usageSeconds7d: Math.round(usage.get(p.id) ?? 0),
-			currentJob: job ? jobFromRow(job, null, audience) : null,
+			currentJob: job
+				? {
+						...jobFromRow(job, null, audience),
+						estStartAt: eta.jobs.get(job.id)?.startAt ?? null,
+						estReadyAt: eta.jobs.get(job.id)?.readyAt ?? null,
+					}
+				: null,
+			freeAt: eta.printers.get(p.id)?.freeAt ?? null,
+			bookedUntil: eta.printers.get(p.id)?.bookedUntil ?? null,
+			plannedJobs: eta.printers.get(p.id)?.plannedJobs ?? 0,
 		};
 	});
 }
