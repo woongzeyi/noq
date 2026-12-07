@@ -364,26 +364,18 @@ describe("limits and queue order", () => {
 			(await tech.get("/jobs?scope=all&status=queued")).data.jobs.map((j: { id: string }) => j.id);
 		expect(await order()).toEqual([first.id, second.id]);
 
-		await tech.post(`/jobs/${second.id}/priority`, { action: "top" });
+		await tech.post(`/jobs/${second.id}/priority`, { action: "up" });
 		expect(await order()).toEqual([second.id, first.id]);
 		await tech.post(`/jobs/${second.id}/priority`, { action: "down" });
 		expect(await order()).toEqual([first.id, second.id]);
 		await tech.post(`/jobs/${second.id}/priority`, { action: "up" });
 		expect(await order()).toEqual([second.id, first.id]);
-		expect((await alice.post(`/jobs/${first.id}/priority`, { action: "top" })).status).toBe(403);
+		expect((await alice.post(`/jobs/${first.id}/priority`, { action: "up" })).status).toBe(403);
 
-		// Top can be undone, back to the job's own spot.
-		await tech.post(`/jobs/${first.id}/priority`, { action: "top" });
-		expect(await order()).toEqual([first.id, second.id]);
-		expect((await getJob(tech, first.id)).wasBoosted).toBe(true);
-		expect((await tech.post(`/jobs/${first.id}/priority`, { action: "undo_top" })).status).toBe(
-			200,
-		);
+		// Top / Undo Top were removed: an old client asking for them changes nothing.
+		for (const action of ["top", "undo_top", "normal"])
+			expect((await tech.post(`/jobs/${first.id}/priority`, { action })).status).toBe(409);
 		expect(await order()).toEqual([second.id, first.id]);
-		expect((await getJob(tech, first.id)).wasBoosted).toBe(false);
-		expect((await tech.post(`/jobs/${first.id}/priority`, { action: "undo_top" })).status).toBe(
-			409,
-		);
 
 		// The job at the front gets the first free printer.
 		await onlyPrinters(tech, ["A1 #1"]);

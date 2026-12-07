@@ -68,7 +68,15 @@ export async function ensureSchema(db: D1Database): Promise<void> {
 	schemaReady = true;
 }
 
+/** Test hook: forget the cached "schema applied" flag so the next ensureSchema really checks. */
+export function resetSchemaCacheForTest(): void {
+	schemaReady = false;
+}
+
 // ---------------------------------------------------------------- settings
+
+// These statuses all retain the same waiting slot until printing starts.
+export const WAITING_JOB_STATUSES = "'pending_approval','queued','assigned','slot_offered'";
 
 export const DEFAULT_SETTINGS: Settings = {
 	maxQueuedPerUser: 2,

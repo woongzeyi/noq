@@ -602,6 +602,33 @@ a:focus-visible,
 a.list-row:hover {
 	background: var(--surface-2);
 }
+/* Earlier history row: thumbnail | vertical stack (name, time/material, Delete) | status pill. */
+.past-row {
+	align-items: center;
+}
+.past-row > .preview {
+	flex: 0 0 auto;
+	width: clamp(72px, 14vw, 104px);
+}
+.past-stack {
+	flex: 1 1 160px;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+}
+.past-info {
+	display: block;
+	min-width: 0;
+}
+.past-info:hover {
+	text-decoration: underline;
+}
+.past-row > .badge {
+	flex: 0 0 auto;
+	white-space: nowrap;
+}
 .queue-pos {
 	width: 24px;
 	text-align: center;
