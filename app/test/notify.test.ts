@@ -179,7 +179,7 @@ describe("student and technician notifications", () => {
 		await tap(`hold:${job.id}`);
 		await settle();
 		expect((await getJob(alice, job.id)).status).toBe("held");
-		expect(mails().at(-1)).toBe("Pick up at the lab: Bracket");
+		expect(mails().at(-1)).toBe("Pick up at the 3D Printer Hub: Bracket");
 
 		// Handed over from Telegram.
 		await tap(`collect:${job.id}`);
@@ -353,7 +353,7 @@ describe("student and technician notifications", () => {
 			"Print failed: Test print",
 			"Slot missed: Test print",
 			"Removed from the queue: Test print",
-			"Pick up at the lab: Test print",
+			"Pick up at the 3D Printer Hub: Test print",
 			"Printing again: Test print",
 			"Collected: Test print",
 		]);
@@ -368,7 +368,7 @@ describe("student and technician notifications", () => {
 			.run();
 		outbound.length = 0;
 		await notifyStudent(env, job.id, "removed", "https://app.test");
-		expect((outbound[0].body as any).subject).toBe("Cancelled by the lab: Test print");
+		expect((outbound[0].body as any).subject).toBe("Cancelled by the 3D Printer Hub: Test print");
 		expect((outbound[0].body as any).text).toContain("while it was printing");
 	});
 

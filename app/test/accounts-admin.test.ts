@@ -406,7 +406,7 @@ describe("Telegram bot", () => {
 		const heldMsg = sent("editMessageCaption")
 			.filter((m) => m.message_id === 55)
 			.at(-1);
-		expect(heldMsg.caption).toMatch(/Waiting at the lab/);
+		expect(heldMsg.caption).toMatch(/Waiting at the 3D Printer Hub/);
 		expect(heldMsg.reply_markup.inline_keyboard[0]).toEqual([
 			{ text: "🤝 Handed to student", callback_data: `collect:${a.id}` },
 		]);
@@ -502,7 +502,7 @@ describe("Telegram bot", () => {
 			failureReason: "Spaghetti",
 		});
 		await settle();
-		expect(mails()).toContain("Cancelled by the lab: Stopped one");
+		expect(mails()).toContain("Cancelled by the 3D Printer Hub: Stopped one");
 
 		// Plate cleared, then Print again: the student is told it's going again.
 		await tap(`clear:${r2.id}`);

@@ -468,7 +468,7 @@ export async function liveMessage(
 			};
 		case "held":
 			return {
-				headline: "Waiting at the lab",
+				headline: "Waiting at the 3D Printer Hub",
 				buttons: [
 					[btn("🤝 Handed to student", `collect:${id}`)],
 					cancelRow(id, "✖ Cancel (won't be collected)"),
@@ -662,7 +662,7 @@ export async function notifyStudent(
 			subject: `Your turn: ${job.title}`,
 			heading: "It's your turn to print",
 			lines: [
-				`Go to the lab and start "${job.title}"${where}.`,
+				`Go to the 3D Printer Hub and start "${job.title}"${where}.`,
 				job.slot_expires_at
 					? `Start it before ${new Date(job.slot_expires_at).toLocaleTimeString("en-MY", { timeZone: "Asia/Kuala_Lumpur", hour: "2-digit", minute: "2-digit" })}, then tap "I've started it" in the app. If you don't, the slot goes to the next person.`
 					: "",
@@ -686,16 +686,16 @@ export async function notifyStudent(
 			],
 		},
 		held: {
-			subject: `Pick up at the lab: ${job.title}`,
-			heading: "Your print is waiting at the lab",
+			subject: `Pick up at the 3D Printer Hub: ${job.title}`,
+			heading: "Your print is waiting at the 3D Printer Hub",
 			lines: [
 				`"${job.title}" finished${where}, and the lab technician has taken it off the printer to keep it safe.`,
-				'Go to the lab and ask the technician for it. If you find it yourself, tap "Collected" in the app.',
+				'Go to the 3D Printer Hub and ask the technician for it. If you find it yourself, tap "Collected" in the app.',
 			],
 		},
 		removed: {
 			subject: job.started_at
-				? `Cancelled by the lab: ${job.title}`
+				? `Cancelled by the 3D Printer Hub: ${job.title}`
 				: `Removed from the queue: ${job.title}`,
 			heading: job.started_at
 				? "The lab technician cancelled your print"
@@ -709,7 +709,7 @@ export async function notifyStudent(
 				job.failure_reason && job.failure_reason !== TECH_REMOVED
 					? `Reason: ${job.failure_reason}`
 					: "",
-				"Ask at the lab if you're not sure why. You can upload it again from the app.",
+				"Ask at the 3D Printer Hub if you're not sure why. You can upload it again from the app.",
 			].filter(Boolean),
 		},
 		collected: {
